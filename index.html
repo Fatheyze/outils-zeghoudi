@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Les outils de Monsieur Zeghoudi</title>
-<meta name="claude:search" content="Boîte à outils de classe pour enseignant sur fond de tableau noir vert : minuteur avec sonnerie, post-it modifiables, liens vers la roue des élèves et le générateur de QR codes, groupes aléatoires et compteur de points par équipe. Pensée pour le tableau interactif, en français.">
+<meta name="claude:search" content="Boîte à outils de classe pour enseignant sur fond de tableau noir vert : minuteur avec sonnerie, post-it modifiables, espace de fichiers privé retrouvable sur tous les ordinateurs, liens vers la roue des élèves et le générateur de QR codes, groupes aléatoires et compteur de points par équipe. Pensée pour le tableau interactif, en français.">
 <style>
   :root {
     --bg: #f4f1ea;
@@ -132,6 +132,31 @@
   }
   .note .del:hover { color: #000; }
 
+  /* Images */
+  #drop {
+    border: 3px dashed #9aa5a0; border-radius: 14px; padding: 1.6rem; text-align: center;
+    font-size: 1.2rem; color: var(--muted); cursor: pointer; transition: background .15s, border-color .15s;
+  }
+  #drop.over { background: #e7f3ee; border-color: var(--accent); color: var(--accent); }
+  #img-status { margin: .8rem 0; font-weight: 600; }
+  #img-status.err { color: var(--danger); }
+  #img-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 1rem; }
+  .img { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #f7f7f5; display: flex; flex-direction: column; }
+  .img img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #fff; cursor: zoom-in; display: block; }
+  .img .meta { padding: .4rem .6rem; font-size: .85rem; color: var(--muted); word-break: break-word; }
+  .img .row { padding: 0 .6rem .6rem; gap: .4rem; }
+  .img .ficon { aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; background: #fff;
+    font-size: 2rem; font-weight: 800; color: var(--accent); letter-spacing: .05em; }
+  #img-key details { margin-top: .6rem; }
+  #img-key ol { line-height: 1.6; }
+  #img-key code { font-size: .95em; }
+  #viewer {
+    position: fixed; inset: 0; background: rgba(0,0,0,.88); display: none;
+    align-items: center; justify-content: center; z-index: 50; cursor: zoom-out;
+  }
+  #viewer.open { display: flex; }
+  #viewer img { max-width: 96vw; max-height: 94vh; }
+
   /* Groupes */
   #groups-out { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .8rem; margin-top: 1rem; }
   .group { border: 2px solid var(--line); border-radius: 12px; padding: .8rem 1rem; }
@@ -156,6 +181,7 @@
   <nav role="tablist">
     <button role="tab" data-tool="timer" aria-selected="true">⏱ Chronomètre</button>
     <button role="tab" data-tool="notes" aria-selected="false">📝 Post-it</button>
+    <button role="tab" data-tool="images" aria-selected="false">📁 Mes fichiers</button>
     <button role="tab" data-tool="groups" aria-selected="false">👥 Groupes</button>
     <button role="tab" data-tool="score" aria-selected="false">🏆 Points</button>
     <button role="tab" data-tool="list" aria-selected="false">📋 Ma classe</button>
@@ -212,6 +238,27 @@
     </div>
     <div id="notes"></div>
   </section>
+
+  <!-- IMAGES -->
+  <section class="tool" id="tool-images">
+    <div class="card">
+      <h2>Mes fichiers du collège</h2>
+      <div id="img-key"></div>
+      <div id="img-main" hidden>
+        <div id="drop" tabindex="0" role="button">
+          Glisse tes fichiers ici (documents, images, PDF…), colle une image (Ctrl+V) ou clique pour choisir
+          <input type="file" id="img-file" multiple hidden>
+        </div>
+        <div id="img-status" aria-live="polite"></div>
+        <div class="row" style="margin-bottom:1rem">
+          <button class="btn small secondary" id="img-refresh">Actualiser</button>
+          <button class="btn small secondary" id="img-off">Déconnecter ce navigateur</button>
+        </div>
+        <div id="img-grid"></div>
+      </div>
+    </div>
+  </section>
+  <div id="viewer"><img alt=""></div>
 
   <!-- GROUPES -->
   <section class="tool" id="tool-groups">
@@ -291,6 +338,7 @@
     $$("section.tool").forEach((s) => s.classList.toggle("active", s.id === "tool-" + name));
     store.set("tab", name);
     if (name === "groups") updateGroupInfo();
+    if (name === "images") IMG.show();
   }
   $$("nav button").forEach((b) => b.addEventListener("click", () => showTool(b.dataset.tool)));
 
@@ -481,6 +529,170 @@
     notes.splice(+b.dataset.i, 1); saveNotes(); renderNotes();
   });
   renderNotes();
+
+  /* ---------- Images (dépôt GitHub privé donnees-outils) ---------- */
+  // Même clé que les autres outils de fatheyze.github.io (« Nuage ») : une seule saisie par navigateur.
+  const IMG = (() => {
+    const API = "https://api.github.com/repos/fatheyze/donnees-outils";
+    const DIR = "fichiers-college", KEY = "nuage-github-cle";
+    const tok = () => { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } };
+    const setTok = (v) => { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch {} };
+    const gh = (path, opts = {}, t = tok()) => fetch(API + path, { cache: "no-store", ...opts,
+      headers: { Authorization: "Bearer " + t, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(opts.headers || {}) } });
+    const status = (t, err) => { const el = $("#img-status"); el.textContent = t; el.classList.toggle("err", !!err); };
+    let items = [], urls = {}, busy = 0;
+
+    function renderKey(msg) {
+      const on = !!tok();
+      $("#img-main").hidden = !on;
+      $("#img-key").innerHTML = on ? "" : `
+        <p>Tes fichiers sont rangés dans ton dépôt GitHub <b>privé</b> <code>donnees-outils</code>, dans le dossier <code>fichiers-college</code>.
+        Personne d'autre ne peut les voir, et tu les retrouves sur tous tes ordinateurs. Colle ta clé GitHub une seule fois par navigateur :
+        c'est la même que pour tes autres outils (RCD, appréciations…).</p>
+        <div class="row"><input type="password" id="img-tok" placeholder="github_pat_…" autocomplete="off" spellcheck="false" style="flex:1" aria-label="Clé GitHub">
+        <button class="btn small" id="img-connect">Connecter</button></div>
+        ${msg ? `<p class="muted" style="color:var(--danger)">${esc(msg)}</p>` : ""}
+        <details><summary>Je n'ai pas encore de clé</summary><ol>
+          <li>Sur github.com : ta photo › <b>Settings</b> › <b>Developer settings</b> › <b>Personal access tokens</b> › <b>Fine-grained tokens</b> › <b>Generate new token</b>.</li>
+          <li><b>Repository access</b> : <i>Only select repositories</i> › <code>donnees-outils</code>.</li>
+          <li><b>Permissions</b> › <b>Contents</b> : <i>Read and write</i>, puis <b>Generate token</b>.</li>
+          <li>Copie la clé (elle commence par <code>github_pat_</code>) et colle-la ci-dessus.</li>
+        </ol></details>`;
+    }
+
+    async function connect() {
+      const t = ($("#img-tok").value || "").trim();
+      if (!t) return renderKey("Colle d'abord ta clé dans la case.");
+      let r; try { r = await gh("", {}, t); } catch { return renderKey("Pas de connexion internet."); }
+      if (r.status === 401) return renderKey("GitHub ne reconnaît pas cette clé. Vérifie que tu l'as copiée en entier.");
+      if (!r.ok) return renderKey("Cette clé n'a pas accès au dépôt donnees-outils.");
+      setTok(t); renderKey(); load();
+    }
+
+    async function load() {
+      if (!tok()) return renderKey();
+      status("Chargement des fichiers…");
+      let r; try { r = await gh(`/contents/${DIR}?ref=main`); } catch { return status("Pas de connexion internet.", true); }
+      if (r.status === 404) { items = []; render(); return status("Aucun fichier pour l'instant."); }
+      if (r.status === 401) { setTok(""); return renderKey("La clé n'est plus valable. Colle une nouvelle clé."); }
+      if (!r.ok) return status("Impossible de lire les fichiers (erreur " + r.status + ").", true);
+      items = (await r.json()).filter((f) => f.type === "file")
+        .sort((a, b) => b.name.localeCompare(a.name));
+      render();
+      status(items.length ? items.length + " fichier(s)" : "Aucun fichier pour l'instant.");
+      items.filter((f) => isImg(f.name)).forEach(fetchImg);
+    }
+
+    const isImg = (n) => /\.(png|jpe?g|gif|webp|svg)$/i.test(n);
+    const ext = (n) => ((n.match(/\.(\w+)$/) || [])[1] || "?").toUpperCase();
+    const size = (b) => b == null ? "" : b < 1024 * 1024 ? Math.max(1, Math.round(b / 1024)) + " Ko" : (b / 1048576).toFixed(1).replace(".", ",") + " Mo";
+    async function fetchImg(f, andDownload) {
+      if (urls[f.sha]) { if (andDownload) save(f); return; }
+      try {
+        const r = await gh(`/contents/${f.path.split("/").map(encodeURIComponent).join("/")}?ref=main`, { headers: { Accept: "application/vnd.github.raw+json" } });
+        if (!r.ok) return;
+        urls[f.sha] = URL.createObjectURL(await r.blob());
+        const card = document.querySelector(`.img[data-sha="${f.sha}"] img`);
+        if (card) card.src = urls[f.sha];
+        if (andDownload) save(f);
+      } catch { status("Téléchargement impossible.", true); }
+    }
+    function save(f) {
+      const a = document.createElement("a");
+      a.href = urls[f.sha]; a.download = label(f.name).split(" · ").pop();
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+
+    const label = (name) => {
+      const m = name.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})\d*-(.*)$/);
+      return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}h${m[5]} · ${m[6]}` : name;
+    };
+    function render() {
+      $("#img-grid").innerHTML = items.map((f) => `
+        <div class="img" data-sha="${esc(f.sha)}">
+          ${isImg(f.name) ? `<img alt="${esc(f.name)}" ${urls[f.sha] ? `src="${urls[f.sha]}"` : ""}>` : `<div class="ficon">${esc(ext(f.name))}</div>`}
+          <div class="meta"><strong>${esc(label(f.name).split(" · ").pop())}</strong><br>${esc(label(f.name).split(" · ").length > 1 ? label(f.name).split(" · ")[0] : "")} ${esc(size(f.size))}</div>
+          <div class="row">
+            <button class="btn small secondary" data-get="${esc(f.sha)}">Télécharger</button>
+            <button class="btn small danger" data-del="${esc(f.sha)}">Supprimer</button>
+          </div>
+        </div>`).join("");
+    }
+
+    const b64 = (blob) => new Promise((ok, ko) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = ko; fr.readAsDataURL(blob); });
+    const stamp = () => { const d = new Date(), p = (n, l = 2) => String(n).padStart(l, "0");
+      return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}${p(d.getMilliseconds(), 3)}`; };
+    const clean = (n) => (n || "image").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w.-]+/g, "-").replace(/-+/g, "-").slice(-60) || "image";
+
+    async function upload(files) {
+      files = Array.from(files);
+      if (!files.length || !tok()) return;
+      let done = 0, failed = 0; const tooBig = [];
+      busy++;
+      for (const f0 of files) {
+        status(`Envoi ${done + failed + 1} sur ${files.length}…`);
+        try {
+          const f = f0;
+          if (f.size > 25 * 1024 * 1024) { failed++; tooBig.push(f.name); continue; }
+          let name = clean(f.name);
+          if (!/\.\w+$/.test(name) && f.type.startsWith("image/")) name += "." + (f.type.split("/")[1] || "png").replace("jpeg", "jpg");
+          const path = `${DIR}/${stamp()}-${name}`;
+          const r = await gh(`/contents/${path.split("/").map(encodeURIComponent).join("/")}`, { method: "PUT",
+            body: JSON.stringify({ message: "Fichier ajouté : " + name, content: await b64(f), branch: "main" }) });
+          if (!r.ok) throw r;
+          const j = await r.json();
+          urls[j.content.sha] = URL.createObjectURL(f);
+          items.unshift({ name: j.content.name, path: j.content.path, sha: j.content.sha, size: f.size, type: "file" });
+          render(); done++;
+        } catch (e) { failed++; if (e && e.status === 401) { setTok(""); renderKey("La clé n'est plus valable."); break; } }
+      }
+      busy--;
+      status(failed ? `${done} fichier(s) enregistré(s), ${failed} échec(s)${tooBig.length ? " (plus de 25 Mo : " + tooBig.join(", ") + ")" : ""}.` : `${done} fichier(s) enregistré(s). Tu les retrouveras sur tes autres ordinateurs.`, failed > 0);
+    }
+
+    async function del(sha, btn) {
+      const f = items.find((x) => x.sha === sha); if (!f) return;
+      if (!btn.dataset.armed) {
+        btn.dataset.armed = "1"; btn.textContent = "Confirmer ?";
+        setTimeout(() => { delete btn.dataset.armed; btn.textContent = "Supprimer"; }, 3000);
+        return;
+      }
+      btn.disabled = true;
+      const r = await gh(`/contents/${f.path.split("/").map(encodeURIComponent).join("/")}`, { method: "DELETE",
+        body: JSON.stringify({ message: "Fichier supprimé : " + f.name, sha, branch: "main" }) }).catch(() => null);
+      if (!r || !r.ok) { btn.disabled = false; return status("La suppression a échoué.", true); }
+      items = items.filter((x) => x.sha !== sha); render();
+      status(items.length + " fichier(s)");
+    }
+
+    // Événements
+    $("#img-key").addEventListener("click", (e) => { if (e.target.id === "img-connect") connect(); });
+    $("#img-key").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "img-tok") connect(); });
+    const drop = $("#drop");
+    drop.addEventListener("click", () => $("#img-file").click());
+    drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#img-file").click(); } });
+    $("#img-file").addEventListener("change", (e) => { upload(e.target.files); e.target.value = ""; });
+    ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, () => drop.classList.remove("over")));
+    drop.addEventListener("drop", (e) => { e.preventDefault(); upload(e.dataTransfer.files); });
+    document.addEventListener("paste", (e) => {
+      if (!$("#tool-images").classList.contains("active") || !e.clipboardData) return;
+      const files = Array.from(e.clipboardData.items || []).filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
+      if (files.length) { e.preventDefault(); upload(files); }
+    });
+    $("#img-grid").addEventListener("click", (e) => {
+      const d = e.target.closest("[data-del]"); if (d) return del(d.dataset.del, d);
+      const g = e.target.closest("[data-get]"); if (g) { const f = items.find((x) => x.sha === g.dataset.get); if (f) { status("Téléchargement de " + label(f.name).split(" · ").pop() + "…"); fetchImg(f, true); } return; }
+      if (e.target.matches(".img img") && e.target.src) { $("#viewer img").src = e.target.src; $("#viewer").classList.add("open"); }
+    });
+    $("#viewer").addEventListener("click", () => $("#viewer").classList.remove("open"));
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#viewer").classList.remove("open"); });
+    $("#img-refresh").addEventListener("click", load);
+    $("#img-off").addEventListener("click", () => { setTok(""); items = []; render(); renderKey(); });
+
+    let loaded = false;
+    return { show() { if (!loaded || !busy) { loaded = true; tok() ? (renderKey(), load()) : renderKey(); } } };
+  })();
 
   /* ---------- Groupes ---------- */
   function updateGroupInfo() {

@@ -4,6 +4,7 @@ Boîte à outils de classe, en une seule page web (HTML, CSS, JavaScript, sans d
 
 - **Chronomètre** : durée réglable, préréglages, pause, sonnerie au choix et écran qui clignote à la fin. Barre espace = démarrer/pause.
 - **Post-it** : notes de couleur modifiables, ajoutables et supprimables, enregistrées dans le navigateur.
+- **Mes fichiers** : espace privé pour déposer des fichiers (25 Mo max chacun) et les retrouver sur tous ses ordinateurs. Stockés dans le dépôt privé `donnees-outils`, dossier `fichiers-college`, avec la même clé GitHub que les autres outils.
 - **Groupes aléatoires** : par taille de groupe ou nombre de groupes, à partir de la liste de classe.
 - **Points par équipe** : jusqu'à 8 équipes, l'équipe en tête est entourée.
 - **Ma classe** : plusieurs listes d'élèves, enregistrées dans le navigateur.
