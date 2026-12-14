@@ -178,6 +178,14 @@
   .img .row { padding: 0 .6rem .6rem; gap: .4rem; }
   .img .ficon { aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; background: #fff;
     font-size: 2rem; font-weight: 800; color: var(--accent); letter-spacing: .05em; }
+  #img-path { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; font-size: 1.2rem; font-weight: 700; margin: .4rem 0 .8rem; }
+  #img-path button { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; padding: .2rem .3rem; border-radius: 6px; }
+  #img-path button:hover { background: #e7f3ee; }
+  #img-path .del-folder { font-size: .9rem; font-weight: 600; color: var(--danger); margin-left: auto; }
+  .folder { cursor: pointer; border: 2px solid #e6c65c; background: #fff8dc; }
+  .folder .ficon { background: #fff8dc; font-size: 4rem; }
+  .folder .meta strong { font-size: 1.15rem; color: var(--ink); }
+  .folder.over { border-color: var(--accent); background: #e7f3ee; outline: 3px dashed var(--accent); }
   #img-key details { margin-top: .6rem; }
   #img-key ol { line-height: 1.6; }
   #img-key code { font-size: .95em; }
@@ -297,11 +305,14 @@
       <div id="img-key"></div>
       <div id="img-main" hidden>
         <div id="drop" tabindex="0" role="button">
-          Glisse tes fichiers ici (documents, images, PDF…), colle une image (Ctrl+V) ou clique pour choisir
+          Glisse tes fichiers ici pour les ranger dans le dossier ouvert, ou directement sur un dossier ci-dessous. Tu peux aussi coller une image (Ctrl+V) ou cliquer pour choisir.
           <input type="file" id="img-file" multiple hidden>
         </div>
         <div id="img-status" aria-live="polite"></div>
+        <div id="img-path"></div>
         <div class="row" style="margin-bottom:1rem">
+          <input type="text" id="img-newname" placeholder="Nom du nouveau dossier" aria-label="Nom du nouveau dossier" style="width:14rem">
+          <button class="btn small" id="img-newfolder">+ Dossier</button>
           <button class="btn small secondary" id="img-refresh">Actualiser</button>
           <button class="btn small secondary" id="img-off">Déconnecter ce navigateur</button>
         </div>
@@ -778,7 +789,11 @@
     const gh = (path, opts = {}, t = tok()) => fetch(API + path, { cache: "no-store", ...opts,
       headers: { Authorization: "Bearer " + t, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(opts.headers || {}) } });
     const status = (t, err) => { const el = $("#img-status"); el.textContent = t; el.classList.toggle("err", !!err); };
-    let items = [], urls = {}, busy = 0;
+    let items = [], folders = [], urls = {}, busy = 0, cur = "";
+    const DEFAULT_FOLDERS = ["Sixième", "Troisième"];
+    const base = () => DIR + (cur ? "/" + cur : "");
+    const enc = (path) => path.split("/").map(encodeURIComponent).join("/");
+    const fname = (n) => n.normalize("NFC").replace(/[\\/:*?"<>|#%]+/g, "-").trim().slice(0, 60);
 
     function renderKey(msg) {
       const on = !!tok();
@@ -810,15 +825,61 @@
     async function load() {
       if (!tok()) return renderKey();
       status("Chargement des fichiers…");
-      let r; try { r = await gh(`/contents/${DIR}?ref=main`); } catch { return status("Pas de connexion internet.", true); }
-      if (r.status === 404) { items = []; render(); return status("Aucun fichier pour l'instant."); }
+      let r; try { r = await gh(`/contents/${enc(base())}?ref=main`); } catch { return status("Pas de connexion internet.", true); }
+      if (r.status === 404) {
+        items = []; folders = [];
+        if (!cur && await initFolders()) return load();
+        render(); return status("Aucun fichier pour l'instant.");
+      }
       if (r.status === 401) { setTok(""); return renderKey("La clé n'est plus valable. Colle une nouvelle clé."); }
       if (!r.ok) return status("Impossible de lire les fichiers (erreur " + r.status + ").", true);
-      items = (await r.json()).filter((f) => f.type === "file")
+      const list = await r.json();
+      folders = list.filter((f) => f.type === "dir").map((f) => f.name).sort((a, b) => a.localeCompare(b, "fr"));
+      items = list.filter((f) => f.type === "file" && f.name !== ".dossier")
         .sort((a, b) => b.name.localeCompare(a.name));
+      if (!cur && await initFolders()) return load();
       render();
-      status(items.length ? items.length + " fichier(s)" : "Aucun fichier pour l'instant.");
+      status([folders.length ? folders.length + " dossier(s)" : "", items.length ? items.length + " fichier(s)" : ""].filter(Boolean).join(", ") || "Dossier vide.");
       items.filter((f) => isImg(f.name)).forEach(fetchImg);
+    }
+
+    // GitHub ne garde pas les dossiers vides : un petit fichier « .dossier » les fait exister
+    async function makeFolder(name) {
+      const path = `${base()}/${name}/.dossier`;
+      const r = await gh(`/contents/${enc(path)}`, { method: "PUT",
+        body: JSON.stringify({ message: "Dossier créé : " + name, content: btoa("dossier"), branch: "main" }) });
+      return r.ok || r.status === 422;
+    }
+    async function initFolders() {
+      let done = false; try { done = localStorage.getItem("oz.dossiers-init") === "1"; } catch {}
+      if (done) return false;
+      try { localStorage.setItem("oz.dossiers-init", "1"); } catch {}
+      const missing = DEFAULT_FOLDERS.filter((n) => !folders.includes(n));
+      for (const n of missing) await makeFolder(n);
+      return missing.length > 0;
+    }
+    async function newFolder() {
+      const n = fname($("#img-newname").value || "");
+      if (!n) { $("#img-newname").focus(); return; }
+      if (folders.includes(n)) return status("Ce dossier existe déjà.", true);
+      status("Création du dossier…");
+      if (!(await makeFolder(n))) return status("Impossible de créer le dossier.", true);
+      $("#img-newname").value = "";
+      folders.push(n); folders.sort((a, b) => a.localeCompare(b, "fr")); render();
+      status(`Dossier « ${n} » créé. Glisse des fichiers dessus pour les y ranger.`);
+    }
+    function open(path) { cur = path; items = []; folders = []; render(); load(); }
+    async function deleteFolder(btn) {
+      if (items.length || folders.length) return status("Le dossier doit être vide pour être supprimé.", true);
+      if (!btn.dataset.armed) {
+        btn.dataset.armed = "1"; btn.textContent = "Confirmer la suppression ?";
+        setTimeout(() => { delete btn.dataset.armed; btn.textContent = "Supprimer ce dossier"; }, 3000);
+        return;
+      }
+      const path = `${base()}/.dossier`;
+      const info = await gh(`/contents/${enc(path)}?ref=main`).then((x) => x.ok ? x.json() : null).catch(() => null);
+      if (info) await gh(`/contents/${enc(path)}`, { method: "DELETE", body: JSON.stringify({ message: "Dossier supprimé : " + cur, sha: info.sha, branch: "main" }) });
+      open(cur.split("/").slice(0, -1).join("/"));
     }
 
     const isImg = (n) => /\.(png|jpe?g|gif|webp|svg)$/i.test(n);
@@ -846,7 +907,15 @@
       return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}h${m[5]} · ${m[6]}` : name;
     };
     function render() {
-      $("#img-grid").innerHTML = items.map((f) => `
+      const parts = cur ? cur.split("/") : [];
+      $("#img-path").innerHTML = `<button data-open="">📁 Mes fichiers</button>` +
+        parts.map((p, i) => ` › <button data-open="${esc(parts.slice(0, i + 1).join("/"))}">${esc(p)}</button>`).join("") +
+        (cur && !items.length && !folders.length ? `<button class="del-folder" id="img-delfolder">Supprimer ce dossier</button>` : "");
+      $("#img-grid").innerHTML = folders.map((n) => `
+        <div class="img folder" data-folder="${esc(n)}" title="Ouvrir le dossier, ou glisse des fichiers dessus">
+          <div class="ficon">📁</div>
+          <div class="meta"><strong>${esc(n)}</strong><br>Dossier</div>
+        </div>`).join("") + items.map((f) => `
         <div class="img" data-sha="${esc(f.sha)}">
           ${isImg(f.name) ? `<img alt="${esc(f.name)}" ${urls[f.sha] ? `src="${urls[f.sha]}"` : ""}>` : `<div class="ficon">${esc(ext(f.name))}</div>`}
           <div class="meta"><strong>${esc(label(f.name).split(" · ").pop())}</strong><br>${esc(label(f.name).split(" · ").length > 1 ? label(f.name).split(" · ")[0] : "")} ${esc(size(f.size))}</div>
@@ -862,7 +931,7 @@
       return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}${p(d.getMilliseconds(), 3)}`; };
     const clean = (n) => (n || "image").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w.-]+/g, "-").replace(/-+/g, "-").slice(-60) || "image";
 
-    async function upload(files) {
+    async function upload(files, sub) {
       files = Array.from(files);
       if (!files.length || !tok()) return;
       let done = 0, failed = 0; const tooBig = [];
@@ -874,18 +943,18 @@
           if (f.size > 25 * 1024 * 1024) { failed++; tooBig.push(f.name); continue; }
           let name = clean(f.name);
           if (!/\.\w+$/.test(name) && f.type.startsWith("image/")) name += "." + (f.type.split("/")[1] || "png").replace("jpeg", "jpg");
-          const path = `${DIR}/${stamp()}-${name}`;
+          const path = `${base()}${sub ? "/" + sub : ""}/${stamp()}-${name}`;
           const r = await gh(`/contents/${path.split("/").map(encodeURIComponent).join("/")}`, { method: "PUT",
             body: JSON.stringify({ message: "Fichier ajouté : " + name, content: await b64(f), branch: "main" }) });
           if (!r.ok) throw r;
           const j = await r.json();
           urls[j.content.sha] = URL.createObjectURL(f);
-          items.unshift({ name: j.content.name, path: j.content.path, sha: j.content.sha, size: f.size, type: "file" });
+          if (!sub) items.unshift({ name: j.content.name, path: j.content.path, sha: j.content.sha, size: f.size, type: "file" });
           render(); done++;
         } catch (e) { failed++; if (e && e.status === 401) { setTok(""); renderKey("La clé n'est plus valable."); break; } }
       }
       busy--;
-      status(failed ? `${done} fichier(s) enregistré(s), ${failed} échec(s)${tooBig.length ? " (plus de 25 Mo : " + tooBig.join(", ") + ")" : ""}.` : `${done} fichier(s) enregistré(s). Tu les retrouveras sur tes autres ordinateurs.`, failed > 0);
+      status(failed ? `${done} fichier(s) enregistré(s), ${failed} échec(s)${tooBig.length ? " (plus de 25 Mo : " + tooBig.join(", ") + ")" : ""}.` : `${done} fichier(s) enregistré(s)${sub ? " dans « " + sub + " »" : ""}. Tu les retrouveras sur tes autres ordinateurs.`, failed > 0);
     }
 
     async function del(sha, btn) {
@@ -918,7 +987,24 @@
       const files = Array.from(e.clipboardData.items || []).filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
       if (files.length) { e.preventDefault(); upload(files); }
     });
+    $("#img-newfolder").addEventListener("click", newFolder);
+    $("#img-newname").addEventListener("keydown", (e) => { if (e.key === "Enter") newFolder(); });
+    $("#img-path").addEventListener("click", (e) => {
+      if (e.target.id === "img-delfolder") return deleteFolder(e.target);
+      const b = e.target.closest("[data-open]"); if (b) open(b.dataset.open);
+    });
+    const grid = $("#img-grid");
+    grid.addEventListener("dragover", (e) => { const f = e.target.closest(".folder"); if (!f) return; e.preventDefault(); f.classList.add("over"); });
+    grid.addEventListener("dragleave", (e) => { const f = e.target.closest(".folder"); if (f && !f.contains(e.relatedTarget)) f.classList.remove("over"); });
+    grid.addEventListener("drop", (e) => {
+      const f = e.target.closest(".folder"); if (!f) return;
+      e.preventDefault(); f.classList.remove("over");
+      upload(e.dataTransfer.files, f.dataset.folder);
+    });
+    // évite que le navigateur ouvre un fichier lâché à côté d'une zone
+    ["dragover", "drop"].forEach((t) => document.addEventListener(t, (e) => { if ($("#tool-images").classList.contains("active")) e.preventDefault(); }));
     $("#img-grid").addEventListener("click", (e) => {
+      const fo = e.target.closest("[data-folder]"); if (fo) return open((cur ? cur + "/" : "") + fo.dataset.folder);
       const d = e.target.closest("[data-del]"); if (d) return del(d.dataset.del, d);
       const g = e.target.closest("[data-get]"); if (g) { const f = items.find((x) => x.sha === g.dataset.get); if (f) { status("Téléchargement de " + label(f.name).split(" · ").pop() + "…"); fetchImg(f, true); } return; }
       if (e.target.matches(".img img") && e.target.src) { $("#viewer img").src = e.target.src; $("#viewer").classList.add("open"); }
