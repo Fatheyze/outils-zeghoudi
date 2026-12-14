@@ -152,6 +152,8 @@
     color: #fff; font-size: .9rem; line-height: 1.2; box-shadow: 0 1px 3px rgba(0,0,0,.2);
   }
   .ev b { display: block; font-size: 1rem; }
+  .ev { background: #2c5aa0; }
+  .ev.changed { background: #0e8a9a; }
   .ev.off { background: #bfc4c2 !important; color: #444; text-decoration: line-through; }
   .ev.other { background: #6b7b8c !important; }
   .ev.now { outline: 3px solid #ffd54a; }
@@ -622,9 +624,9 @@
         const isClass = parts.length > 1 && /^(<[^>]+>\s*)?\d\s?[A-Z0-9]/i.test(last);
         const rest = isClass ? [last] : [], subject = isClass ? parts.slice(0, -1).join(" - ") : main;
         return { start: e.start, end: e.end || e.start, allDay: e.allDay, room: e.room || "", cat: e.cat || "",
-          color: /^#[0-9a-f]{3,8}$/i.test(e.color || "") ? e.color : "#1d6f5f",
-          status: st, title: rest.length ? rest.join(" - ") : subject, sub: rest.length ? subject : "",
-          off: /annul|absent|abs /i.test(st + " " + (e.cat || "")), isCourse: /^Cours/.test(e.cat || "") };
+          status: st || ((e.cat || "").match(/^Cours - (.+)$/) || [])[1] || "", title: rest.length ? rest.join(" - ") : subject, sub: rest.length ? subject : "",
+          off: /annul|absent|abs /i.test(st + " " + (e.cat || "")), isCourse: /^Cours/.test(e.cat || ""),
+          changed: /^Cours - /.test(e.cat || "") && !/annul|absent|abs /i.test(st + " " + (e.cat || "")) };
       });
     }
 
@@ -688,9 +690,9 @@
         dayEv.filter((e) => !(e.off && dayEv.some((o) => !o.off && o.start < e.end && o.end > e.start))).forEach((e) => {
           const t = top(e.start), hh = Math.max(22, top(e.end) - t - 2);
           const isNow = e.start <= now && e.end > now && !e.off;
-          col += `<div class="ev ${e.off ? "off" : ""} ${e.isCourse ? "" : "other"} ${isNow ? "now" : ""}" style="top:${t}px;height:${hh}px;background:${e.color}"
+          col += `<div class="ev ${e.off ? "off" : ""} ${e.isCourse ? "" : "other"} ${e.changed ? "changed" : ""} ${isNow ? "now" : ""}" style="top:${t}px;height:${hh}px"
             title="${esc(`${hm(e.start)}–${hm(e.end)} ${e.status ? e.status + " : " : ""}${e.sub ? e.sub + " - " : ""}${e.title} ${e.room}`)}">
-            <b>${esc(e.title)}${e.room ? " · " + esc(e.room) : ""}</b>${hm(e.start)}–${hm(e.end)}${e.status ? "<br>" + esc(e.status) : ""}</div>`;
+            <b>${esc(e.title)}${e.room ? " · " + esc(e.room) : ""}</b>${hm(e.start)}–${hm(e.end)}${e.status ? " · " + esc(e.status.replace(/ de .*$/, "")) : ""}</div>`;
         });
         if (sameDay(d, now) && now.getHours() >= START && now.getHours() < END) col += `<div class="edt-nowline" style="top:${top(now)}px"></div>`;
         return `<div class="edt-col ${sameDay(d, now) ? "today" : ""}">${col}</div>`;
