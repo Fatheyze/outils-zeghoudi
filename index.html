@@ -696,7 +696,7 @@
         return `<div class="edt-col ${sameDay(d, now) ? "today" : ""}">${col}</div>`;
       }).join("");
       g.innerHTML = h;
-      if (events.length) setMsg(`Données PRONOTE récupérées ${fetchedAt ? "le " + fetchedAt.toLocaleDateString("fr-FR") + " à " + hm(fetchedAt) : ""}. PRONOTE est relu automatiquement toutes les 2 heures en journée.`);
+      if (events.length) setMsg(`Données PRONOTE récupérées ${fetchedAt ? "le " + fetchedAt.toLocaleDateString("fr-FR") + " à " + hm(fetchedAt) : ""}. PRONOTE est relu toutes les 30 minutes en journée, et à chaque ouverture de l'onglet.`);
       else if (tok()) setMsg("");
     }
 
