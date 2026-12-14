@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les outils de Monsieur Zeghoudi</title>
+<meta name="claude:search" content="Boîte à outils de classe pour enseignant sur fond de tableau noir vert : minuteur avec sonnerie, lien vers la roue des élèves, groupes aléatoires et compteur de points par équipe. Pensée pour le tableau interactif, en français.">
+<style>
+  :root {
+    --bg: #f4f1ea;
+    --card: #ffffff;
+    --ink: #1f2a37;
+    --muted: #6b7280;
+    --accent: #1d6f5f;
+    --accent-2: #e07a2e;
+    --danger: #c0392b;
+    --line: #e2ddd2;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    background-color: #3f6b4f;
+    /* Tableau d'école : grain fin + traces de craie effacée + vignette */
+    background-image:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+      radial-gradient(ellipse 45% 18% at 22% 30%, rgba(255,255,255,.09), transparent 70%),
+      radial-gradient(ellipse 38% 14% at 70% 22%, rgba(255,255,255,.07), transparent 70%),
+      radial-gradient(ellipse 50% 16% at 35% 72%, rgba(255,255,255,.08), transparent 70%),
+      radial-gradient(ellipse 30% 12% at 82% 80%, rgba(255,255,255,.06), transparent 70%),
+      repeating-linear-gradient(-12deg, rgba(255,255,255,.018) 0 2px, transparent 2px 9px),
+      radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.35) 100%),
+      linear-gradient(160deg, #4b7a5c 0%, #3f6b4f 45%, #33593f 100%);
+    background-attachment: fixed;
+    min-height: 100vh;
+  }
+  header {
+    display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
+    padding: .8rem 1.2rem;
+    background: rgba(20, 35, 27, .55); color: #fff;
+    border-bottom: 3px solid #8a6a43;
+  }
+  header h1 { font-size: 1.5rem; margin: 0; font-weight: 700; letter-spacing: .02em;
+    font-family: "Chalkboard SE", "Comic Sans MS", "Segoe Print", cursive; text-shadow: 0 0 2px rgba(255,255,255,.5); }
+  nav { display: flex; gap: .4rem; flex-wrap: wrap; margin-left: auto; }
+  nav button {
+    font: inherit; font-size: 1rem;
+    background: transparent; color: #cbd5e1;
+    border: 1px solid rgba(255,255,255,.35); border-radius: 999px;
+    padding: .5rem 1rem; cursor: pointer;
+  }
+  nav a.navlink {
+    font-size: 1rem; text-decoration: none; color: #fff; background: var(--accent-2);
+    border-radius: 999px; padding: .5rem 1rem; display: inline-flex; align-items: center;
+  }
+  nav button[aria-selected="true"] { background: #fff; color: var(--ink); border-color: #fff; }
+  main { flex: 1; padding: 1.2rem; display: flex; justify-content: center; }
+  section.tool { display: none; width: 100%; max-width: 1100px; }
+  section.tool.active { display: block; }
+  .card {
+    background: rgba(255,255,255,.94); border: 1px solid rgba(255,255,255,.6);
+    border-radius: var(--radius); padding: 1.4rem;
+    box-shadow: 0 10px 30px rgba(0,0,0,.25);
+  }
+  h2 { margin: 0 0 1rem; font-size: 1.5rem; }
+  .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+  .btn {
+    font: inherit; font-size: 1.15rem; font-weight: 600;
+    padding: .75rem 1.4rem; border-radius: 10px; border: 0; cursor: pointer;
+    background: var(--accent); color: #fff; min-width: 7rem;
+  }
+  .btn.secondary { background: #e7ece9; color: var(--ink); }
+  .btn.warn { background: var(--accent-2); }
+  .btn.danger { background: var(--danger); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.small { font-size: .95rem; padding: .45rem .8rem; min-width: 0; }
+  input[type=number], input[type=text], textarea, select {
+    font: inherit; font-size: 1.1rem; padding: .5rem .6rem;
+    border: 1px solid #cfc8b9; border-radius: 8px; background: #fff; color: var(--ink);
+  }
+  textarea { width: 100%; min-height: 14rem; resize: vertical; line-height: 1.4; }
+  label { font-weight: 600; }
+  .muted { color: var(--muted); font-size: .95rem; }
+  .grid-2 { display: grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap: 1.2rem; }
+  @media (max-width: 800px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  /* Chronomètre */
+  #timer-display {
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(5rem, 20vw, 14rem); font-weight: 800; line-height: 1;
+    text-align: center; margin: 1rem 0 1.2rem;
+  }
+  #timer-bar { height: 14px; background: #e7ece9; border-radius: 999px; overflow: hidden; margin-bottom: 1.4rem; }
+  #timer-bar div { height: 100%; width: 100%; background: var(--accent); transition: width .25s linear, background .3s; }
+  .presets { justify-content: center; margin-bottom: 1rem; }
+  .setters { justify-content: center; margin-bottom: 1.2rem; font-size: 1.2rem; }
+  .setters input { width: 5.5rem; text-align: center; font-size: 1.6rem; }
+  .controls { justify-content: center; }
+  #timer-card.warning #timer-display { color: var(--accent-2); }
+  #timer-card.warning #timer-bar div { background: var(--accent-2); }
+  #timer-card.done { animation: flash 0.8s steps(2) infinite; }
+  #timer-card.done #timer-display { color: #fff; }
+  @keyframes flash { 0% { background: var(--danger); } 100% { background: #f39c12; } }
+  #timer-msg { text-align: center; font-size: 2.2rem; font-weight: 800; color: #fff; min-height: 2.6rem; margin-bottom: .6rem; }
+
+  /* Groupes */
+  #groups-out { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .8rem; margin-top: 1rem; }
+  .group { border: 2px solid var(--line); border-radius: 12px; padding: .8rem 1rem; }
+  .group h3 { margin: 0 0 .4rem; font-size: 1.15rem; color: var(--accent); }
+  .group ol { margin: 0; padding-left: 1.2rem; font-size: 1.15rem; line-height: 1.5; }
+
+  /* Points */
+  #teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 1rem; margin-top: 1rem; }
+  .team { border-radius: 14px; padding: 1rem; color: #fff; text-align: center; }
+  .team input { width: 100%; text-align: center; font-weight: 700; background: rgba(255,255,255,.18); color: #fff; border: 0; }
+  .team .score { font-size: 5rem; font-weight: 800; line-height: 1.1; margin: .4rem 0; font-variant-numeric: tabular-nums; }
+  .team .row { justify-content: center; }
+  .team .btn { background: rgba(255,255,255,.22); min-width: 3.4rem; font-size: 1.4rem; padding: .5rem .8rem; }
+  .team.leader { outline: 5px solid #ffd54a; }
+
+  footer { text-align: center; padding: .6rem; color: rgba(255,255,255,.7); font-size: .85rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Les outils de Monsieur Zeghoudi</h1>
+  <nav role="tablist">
+    <button role="tab" data-tool="timer" aria-selected="true">⏱ Chronomètre</button>
+    <button role="tab" data-tool="groups" aria-selected="false">👥 Groupes</button>
+    <button role="tab" data-tool="score" aria-selected="false">🏆 Points</button>
+    <button role="tab" data-tool="list" aria-selected="false">📋 Ma classe</button>
+    <a class="navlink" href="https://fatheyze.github.io/roue-maths/" target="_blank" rel="noopener">🎡 Roue des élèves ↗</a>
+  </nav>
+</header>
+
+<main>
+  <!-- CHRONOMÈTRE -->
+  <section class="tool active" id="tool-timer">
+    <div class="card" id="timer-card">
+      <div id="timer-msg"></div>
+      <div id="timer-display">05:00</div>
+      <div id="timer-bar"><div></div></div>
+      <div class="row presets">
+        <button class="btn small secondary" data-preset="30">30 s</button>
+        <button class="btn small secondary" data-preset="60">1 min</button>
+        <button class="btn small secondary" data-preset="120">2 min</button>
+        <button class="btn small secondary" data-preset="300">5 min</button>
+        <button class="btn small secondary" data-preset="600">10 min</button>
+        <button class="btn small secondary" data-preset="900">15 min</button>
+        <button class="btn small secondary" data-preset="1200">20 min</button>
+      </div>
+      <div class="row setters">
+        <input type="number" id="t-min" min="0" max="180" value="5" aria-label="Minutes"> <span>min</span>
+        <input type="number" id="t-sec" min="0" max="59" value="0" aria-label="Secondes"> <span>s</span>
+        <select id="t-sound" aria-label="Sonnerie">
+          <option value="bell">Sonnerie : cloche</option>
+          <option value="beep">Sonnerie : bips</option>
+          <option value="melody">Sonnerie : mélodie</option>
+          <option value="none">Sans son</option>
+        </select>
+        <button class="btn small secondary" id="t-test">🔊 Tester</button>
+      </div>
+      <div class="row controls">
+        <button class="btn" id="t-start">Démarrer</button>
+        <button class="btn warn" id="t-pause" disabled>Pause</button>
+        <button class="btn secondary" id="t-reset">Réinitialiser</button>
+        <button class="btn secondary" id="t-full">Plein écran</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- GROUPES -->
+  <section class="tool" id="tool-groups">
+    <div class="card">
+      <h2>Groupes aléatoires</h2>
+      <div class="row">
+        <select id="g-mode">
+          <option value="size">Élèves par groupe</option>
+          <option value="count">Nombre de groupes</option>
+        </select>
+        <input type="number" id="g-n" min="1" value="4" style="width:6rem">
+        <button class="btn" id="g-go">Former les groupes</button>
+        <button class="btn secondary" id="g-copy">Copier</button>
+      </div>
+      <p class="muted" id="g-info"></p>
+      <div id="groups-out"></div>
+    </div>
+  </section>
+
+  <!-- POINTS -->
+  <section class="tool" id="tool-score">
+    <div class="card">
+      <h2>Points par équipe</h2>
+      <div class="row">
+        <button class="btn small" id="s-add">+ Équipe</button>
+        <button class="btn small secondary" id="s-remove">− Équipe</button>
+        <button class="btn small secondary" id="s-zero">Remettre à zéro</button>
+      </div>
+      <div id="teams"></div>
+    </div>
+  </section>
+
+  <!-- LISTE DE CLASSE -->
+  <section class="tool" id="tool-list">
+    <div class="card grid-2">
+      <div>
+        <h2>Ma classe</h2>
+        <div class="row" style="margin-bottom:.6rem">
+          <select id="c-select" style="flex:1"></select>
+        </div>
+        <div class="row" style="margin-bottom:.6rem">
+          <input type="text" id="c-name" placeholder="Nom de la classe" style="flex:1" aria-label="Nom de la classe">
+        </div>
+        <div class="row">
+          <button class="btn small" id="c-new">Nouvelle classe</button>
+          <button class="btn small secondary" id="c-rename">Renommer</button>
+          <button class="btn small danger" id="c-del">Supprimer</button>
+        </div>
+        <p class="muted">La liste est utilisée par le générateur de groupes. Elle reste enregistrée dans ce navigateur, rien n'est envoyé sur internet.</p>
+      </div>
+      <div>
+        <label for="c-names">Un élève par ligne</label>
+        <textarea id="c-names" placeholder="Alice&#10;Bilal&#10;Chloé&#10;..."></textarea>
+        <p class="muted" id="c-count"></p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>Les outils de Monsieur Zeghoudi · fonctionne hors ligne, données gardées dans ce navigateur</footer>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("oz." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem("oz." + k, JSON.stringify(v)); } catch {} }
+  };
+  const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  /* ---------- Onglets ---------- */
+  function showTool(name) {
+    $$("nav button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tool === name));
+    $$("section.tool").forEach((s) => s.classList.toggle("active", s.id === "tool-" + name));
+    store.set("tab", name);
+    if (name === "groups") updateGroupInfo();
+  }
+  $$("nav button").forEach((b) => b.addEventListener("click", () => showTool(b.dataset.tool)));
+
+  /* ---------- Son (Web Audio) ---------- */
+  let ctx = null;
+  function audio() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === "suspended") ctx.resume();
+    return ctx;
+  }
+  function tone(freq, start, dur, type = "sine", vol = 0.35) {
+    const c = audio(), o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, c.currentTime + start);
+    g.gain.exponentialRampToValueAtTime(vol, c.currentTime + start + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + start + dur);
+    o.connect(g).connect(c.destination);
+    o.start(c.currentTime + start); o.stop(c.currentTime + start + dur + 0.05);
+  }
+  function ring(kind) {
+    if (kind === "none") return;
+    if (kind === "beep") {
+      for (let r = 0; r < 3; r++) for (let i = 0; i < 4; i++) tone(1000, r * 1.2 + i * 0.18, 0.12, "square", 0.2);
+    } else if (kind === "melody") {
+      [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i * 0.22, 0.3, "triangle", 0.4));
+      [523, 659, 784, 1047].forEach((f, i) => tone(f, 1.6 + i * 0.22, 0.4, "triangle", 0.4));
+    } else {
+      for (let r = 0; r < 4; r++) {
+        tone(880, r * 0.9, 1.4, "sine", 0.45);
+        tone(1320, r * 0.9, 1.0, "sine", 0.15);
+        tone(2200, r * 0.9, 0.5, "sine", 0.08);
+      }
+    }
+  }
+  function tick() { tone(1500, 0, 0.05, "square", 0.08); }
+
+  /* ---------- Chronomètre ---------- */
+  const T = { total: 300, remaining: 300, endAt: 0, running: false, iv: null };
+  const disp = $("#timer-display"), bar = $("#timer-bar div"), card = $("#timer-card"), msg = $("#timer-msg");
+  const fmt = (s) => {
+    s = Math.max(0, Math.ceil(s));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    const p = (n) => String(n).padStart(2, "0");
+    return h ? `${h}:${p(m)}:${p(x)}` : `${p(m)}:${p(x)}`;
+  };
+  function render() {
+    disp.textContent = fmt(T.remaining);
+    bar.style.width = (T.total ? (T.remaining / T.total) * 100 : 0) + "%";
+    card.classList.toggle("warning", T.running && T.remaining <= 10 && T.remaining > 0);
+    document.title = T.running ? fmt(T.remaining) + " · Outils" : "Les outils de Monsieur Zeghoudi";
+  }
+  function readInputs() {
+    const m = Math.max(0, Math.min(180, parseInt($("#t-min").value, 10) || 0));
+    const s = Math.max(0, Math.min(59, parseInt($("#t-sec").value, 10) || 0));
+    $("#t-min").value = m; $("#t-sec").value = s;
+    return m * 60 + s;
+  }
+  function setDuration(sec) {
+    stopTimer();
+    T.total = T.remaining = sec;
+    $("#t-min").value = Math.floor(sec / 60); $("#t-sec").value = sec % 60;
+    store.set("timer", sec);
+    clearDone(); render(); updateButtons();
+  }
+  function clearDone() { card.classList.remove("done"); msg.textContent = ""; }
+  function updateButtons() {
+    $("#t-start").textContent = T.running ? "En cours…" : (T.remaining < T.total && T.remaining > 0 ? "Reprendre" : "Démarrer");
+    $("#t-start").disabled = T.running;
+    $("#t-pause").disabled = !T.running;
+  }
+  function loop() {
+    const prev = Math.ceil(T.remaining);
+    T.remaining = (T.endAt - Date.now()) / 1000;
+    const now = Math.ceil(T.remaining);
+    if (now !== prev && now <= 5 && now > 0) tick();
+    if (T.remaining <= 0) { T.remaining = 0; finish(); }
+    render();
+  }
+  function startTimer() {
+    audio(); // débloque le son (geste utilisateur)
+    if (T.remaining <= 0 || T.remaining === T.total) {
+      const sec = readInputs();
+      if (!sec) return;
+      T.total = T.remaining = sec;
+      store.set("timer", sec);
+    }
+    clearDone();
+    T.running = true;
+    T.endAt = Date.now() + T.remaining * 1000;
+    T.iv = setInterval(loop, 100);
+    render(); updateButtons();
+  }
+  function stopTimer() { T.running = false; clearInterval(T.iv); T.iv = null; }
+  function pauseTimer() { loop(); stopTimer(); render(); updateButtons(); }
+  function finish() {
+    stopTimer();
+    card.classList.add("done");
+    msg.textContent = "⏰ Temps écoulé !";
+    ring($("#t-sound").value);
+    updateButtons();
+  }
+  $("#t-start").addEventListener("click", startTimer);
+  $("#t-pause").addEventListener("click", pauseTimer);
+  $("#t-reset").addEventListener("click", () => setDuration(T.total || readInputs()));
+  $$("[data-preset]").forEach((b) => b.addEventListener("click", () => setDuration(+b.dataset.preset)));
+  ["#t-min", "#t-sec"].forEach((id) => $(id).addEventListener("change", () => { if (!T.running) setDuration(readInputs()); }));
+  $("#t-test").addEventListener("click", () => ring($("#t-sound").value === "none" ? "bell" : $("#t-sound").value));
+  $("#t-sound").addEventListener("change", () => store.set("sound", $("#t-sound").value));
+  $("#t-full").addEventListener("click", () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else card.requestFullscreen?.().catch(() => {});
+  });
+  card.addEventListener("click", (e) => { if (card.classList.contains("done") && e.target === card) clearDone(); });
+  document.addEventListener("keydown", (e) => {
+    if (!$("#tool-timer").classList.contains("active") || e.target.matches("input, textarea, select")) return;
+    if (e.code === "Space") { e.preventDefault(); T.running ? pauseTimer() : startTimer(); }
+  });
+
+  /* ---------- Classes ---------- */
+  let classes = store.get("classes", null);
+  if (!classes || !classes.length) classes = [{ name: "Ma classe", names: [] }];
+  let current = Math.min(store.get("current", 0), classes.length - 1);
+  const saveClasses = () => { store.set("classes", classes); store.set("current", current); };
+  const students = () => classes[current].names;
+
+  function renderClassSelect() {
+    $("#c-select").innerHTML = classes.map((c, i) => `<option value="${i}">${esc(c.name)} (${c.names.length})</option>`).join("");
+    $("#c-select").value = current;
+    $("#c-names").value = students().join("\n");
+    $("#c-count").textContent = students().length + " élève(s)";
+  }
+  $("#c-select").addEventListener("change", (e) => { current = +e.target.value; saveClasses(); renderClassSelect(); });
+  $("#c-names").addEventListener("input", (e) => {
+    classes[current].names = e.target.value.split("\n").map((s) => s.trim()).filter(Boolean);
+    saveClasses();
+    $("#c-count").textContent = students().length + " élève(s)";
+    $("#c-select").options[current].textContent = `${classes[current].name} (${students().length})`;
+  });
+  // Confirmation en deux clics (les boîtes de dialogue peuvent être bloquées)
+  function twoStep(btn, action) {
+    const label = btn.textContent;
+    btn.addEventListener("click", () => {
+      if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = label; action(); return; }
+      btn.dataset.armed = "1"; btn.textContent = "Confirmer ?";
+      setTimeout(() => { delete btn.dataset.armed; btn.textContent = label; }, 3000);
+    });
+  }
+  const typedName = () => $("#c-name").value.trim();
+  $("#c-new").addEventListener("click", () => {
+    const n = typedName() || "Classe " + (classes.length + 1);
+    $("#c-name").value = "";
+    classes.push({ name: n, names: [] }); current = classes.length - 1; saveClasses(); renderClassSelect();
+  });
+  $("#c-rename").addEventListener("click", () => {
+    const n = typedName();
+    if (!n) { $("#c-name").focus(); return; }
+    $("#c-name").value = "";
+    classes[current].name = n; saveClasses(); renderClassSelect();
+  });
+  twoStep($("#c-del"), () => {
+    classes.splice(current, 1);
+    if (!classes.length) classes = [{ name: "Ma classe", names: [] }];
+    current = 0; saveClasses(); renderClassSelect();
+  });
+
+  /* ---------- Groupes ---------- */
+  function updateGroupInfo() {
+    const c = classes[current];
+    $("#g-info").textContent = c.names.length ? `Classe : ${c.name} · ${c.names.length} élève(s)` : "Ajoute d'abord tes élèves dans l'onglet « Ma classe ».";
+  }
+  let lastGroups = [];
+  $("#g-go").addEventListener("click", () => {
+    const list = shuffle(students());
+    updateGroupInfo();
+    if (!list.length) return;
+    const n = Math.max(1, parseInt($("#g-n").value, 10) || 1);
+    const k = $("#g-mode").value === "count" ? Math.min(n, list.length) : Math.max(1, Math.round(list.length / n));
+    const groups = Array.from({ length: k }, () => []);
+    list.forEach((s, i) => groups[i % k].push(s));
+    lastGroups = groups;
+    $("#groups-out").innerHTML = groups.map((g, i) =>
+      `<div class="group"><h3>Groupe ${i + 1}</h3><ol>${g.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></div>`).join("");
+  });
+  $("#g-copy").addEventListener("click", () => {
+    if (!lastGroups.length) return;
+    const txt = lastGroups.map((g, i) => `Groupe ${i + 1} : ${g.join(", ")}`).join("\n");
+    navigator.clipboard?.writeText(txt).then(() => { $("#g-copy").textContent = "Copié ✓"; setTimeout(() => ($("#g-copy").textContent = "Copier"), 1500); });
+  });
+
+  /* ---------- Points ---------- */
+  const COLORS = ["#1d6f5f", "#c0392b", "#2c5aa0", "#e07a2e", "#7b4fa0", "#3a7d2c", "#b8860b", "#455a64"];
+  let teams = store.get("teams", null) || [{ name: "Équipe 1", score: 0 }, { name: "Équipe 2", score: 0 }];
+  const saveTeams = () => store.set("teams", teams);
+  function renderTeams() {
+    const max = Math.max(...teams.map((t) => t.score));
+    const lead = teams.filter((t) => t.score === max).length === 1 && max > 0;
+    $("#teams").innerHTML = teams.map((t, i) => `
+      <div class="team ${lead && t.score === max ? "leader" : ""}" style="background:${COLORS[i % COLORS.length]}">
+        <input type="text" value="${esc(t.name)}" data-i="${i}" aria-label="Nom de l'équipe">
+        <div class="score">${t.score}</div>
+        <div class="row">
+          <button class="btn" data-i="${i}" data-d="-1">−1</button>
+          <button class="btn" data-i="${i}" data-d="1">+1</button>
+          <button class="btn" data-i="${i}" data-d="5">+5</button>
+        </div>
+      </div>`).join("");
+  }
+  $("#teams").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-d]"); if (!b) return;
+    teams[+b.dataset.i].score += +b.dataset.d; saveTeams(); renderTeams();
+    if (+b.dataset.d > 0) { audio(); tone(880, 0, 0.12, "triangle", 0.25); }
+  });
+  $("#teams").addEventListener("change", (e) => {
+    if (e.target.matches("input[data-i]")) { teams[+e.target.dataset.i].name = e.target.value; saveTeams(); }
+  });
+  $("#s-add").addEventListener("click", () => { if (teams.length < 8) { teams.push({ name: "Équipe " + (teams.length + 1), score: 0 }); saveTeams(); renderTeams(); } });
+  $("#s-remove").addEventListener("click", () => { if (teams.length > 1) { teams.pop(); saveTeams(); renderTeams(); } });
+  twoStep($("#s-zero"), () => { teams.forEach((t) => (t.score = 0)); saveTeams(); renderTeams(); });
+
+  /* ---------- Démarrage ---------- */
+  $("#t-sound").value = store.get("sound", "bell");
+  setDuration(store.get("timer", 300));
+  renderClassSelect();
+  renderTeams();
+  showTool(document.getElementById("tool-" + store.get("tab", "timer")) ? store.get("tab", "timer") : "timer");
+})();
+</script>
+</body>
+</html>
