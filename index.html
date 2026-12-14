@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Les outils de Monsieur Zeghoudi</title>
-<meta name="claude:search" content="Boîte à outils de classe pour enseignant sur fond de tableau noir vert : minuteur avec sonnerie, lien vers la roue des élèves, groupes aléatoires et compteur de points par équipe. Pensée pour le tableau interactif, en français.">
+<meta name="claude:search" content="Boîte à outils de classe pour enseignant sur fond de tableau noir vert : minuteur avec sonnerie, post-it modifiables, lien vers la roue des élèves, groupes aléatoires et compteur de points par équipe. Pensée pour le tableau interactif, en français.">
 <style>
   :root {
     --bg: #f4f1ea;
@@ -107,6 +107,28 @@
   @keyframes flash { 0% { background: var(--danger); } 100% { background: #f39c12; } }
   #timer-msg { text-align: center; font-size: 2.2rem; font-weight: 800; color: #fff; min-height: 2.6rem; margin-bottom: .6rem; }
 
+  /* Post-it */
+  .notes-bar { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
+  .notes-bar .swatch { width: 2.6rem; height: 2.6rem; border-radius: 6px; border: 2px solid rgba(0,0,0,.25); cursor: pointer; }
+  .notes-bar span { color: #fff; font-weight: 600; }
+  #notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 1.4rem; }
+  .note {
+    position: relative; min-height: 220px; padding: 2rem 1rem 1rem;
+    box-shadow: 0 8px 18px rgba(0,0,0,.35); transform: rotate(var(--r));
+    transition: transform .15s;
+  }
+  .note:focus-within { transform: rotate(0) scale(1.03); z-index: 1; }
+  .note textarea {
+    width: 100%; min-height: 180px; border: 0; background: transparent; resize: vertical;
+    font-family: "Segoe Print", "Comic Sans MS", "Chalkboard SE", cursive; font-size: 1.35rem; line-height: 1.35; color: #222;
+  }
+  .note textarea:focus { outline: none; }
+  .note .del {
+    position: absolute; top: .3rem; right: .4rem; border: 0; background: transparent;
+    font-size: 1.4rem; cursor: pointer; color: rgba(0,0,0,.45); padding: .2rem .4rem;
+  }
+  .note .del:hover { color: #000; }
+
   /* Groupes */
   #groups-out { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .8rem; margin-top: 1rem; }
   .group { border: 2px solid var(--line); border-radius: 12px; padding: .8rem 1rem; }
@@ -130,6 +152,7 @@
   <h1>Les outils de Monsieur Zeghoudi</h1>
   <nav role="tablist">
     <button role="tab" data-tool="timer" aria-selected="true">⏱ Chronomètre</button>
+    <button role="tab" data-tool="notes" aria-selected="false">📝 Post-it</button>
     <button role="tab" data-tool="groups" aria-selected="false">👥 Groupes</button>
     <button role="tab" data-tool="score" aria-selected="false">🏆 Points</button>
     <button role="tab" data-tool="list" aria-selected="false">📋 Ma classe</button>
@@ -171,6 +194,19 @@
         <button class="btn secondary" id="t-full">Plein écran</button>
       </div>
     </div>
+  </section>
+
+  <!-- POST-IT -->
+  <section class="tool" id="tool-notes">
+    <div class="notes-bar">
+      <span>Ajouter un post-it :</span>
+      <button class="swatch" data-c="#fff176" style="background:#fff176" aria-label="Post-it jaune"></button>
+      <button class="swatch" data-c="#ffab91" style="background:#ffab91" aria-label="Post-it orange"></button>
+      <button class="swatch" data-c="#f48fb1" style="background:#f48fb1" aria-label="Post-it rose"></button>
+      <button class="swatch" data-c="#81d4fa" style="background:#81d4fa" aria-label="Post-it bleu"></button>
+      <button class="swatch" data-c="#a5d6a7" style="background:#a5d6a7" aria-label="Post-it vert"></button>
+    </div>
+    <div id="notes"></div>
   </section>
 
   <!-- GROUPES -->
@@ -415,6 +451,32 @@
     if (!classes.length) classes = [{ name: "Ma classe", names: [] }];
     current = 0; saveClasses(); renderClassSelect();
   });
+
+  /* ---------- Post-it ---------- */
+  let notes = store.get("notes", null) || [
+    { c: "#fff176", t: "Devoirs pour jeudi :\nexercices 12 et 13 p. 54" },
+    { c: "#81d4fa", t: "Penser à rendre les copies" }
+  ];
+  const saveNotes = () => store.set("notes", notes);
+  function renderNotes(focusLast) {
+    $("#notes").innerHTML = notes.map((n, i) => `
+      <div class="note" style="background:${esc(n.c)};--r:${((i * 37) % 7) - 3}deg">
+        <button class="del" data-i="${i}" aria-label="Supprimer ce post-it" title="Supprimer">✕</button>
+        <textarea data-i="${i}" placeholder="Écris ici…" aria-label="Post-it ${i + 1}">${esc(n.t)}</textarea>
+      </div>`).join("");
+    if (focusLast) $$("#notes textarea").pop()?.focus();
+  }
+  $$(".notes-bar .swatch").forEach((b) => b.addEventListener("click", () => {
+    notes.push({ c: b.dataset.c, t: "" }); saveNotes(); renderNotes(true);
+  }));
+  $("#notes").addEventListener("input", (e) => {
+    if (e.target.matches("textarea")) { notes[+e.target.dataset.i].t = e.target.value; saveNotes(); }
+  });
+  $("#notes").addEventListener("click", (e) => {
+    const b = e.target.closest(".del"); if (!b) return;
+    notes.splice(+b.dataset.i, 1); saveNotes(); renderNotes();
+  });
+  renderNotes();
 
   /* ---------- Groupes ---------- */
   function updateGroupInfo() {
