@@ -176,6 +176,9 @@
   .img img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #fff; cursor: zoom-in; display: block; }
   .img .meta { padding: .4rem .6rem; font-size: .85rem; color: var(--muted); word-break: break-word; }
   .img .row { padding: 0 .6rem .6rem; gap: .4rem; }
+  .img .row .btn { padding: .4rem .6rem; font-size: .85rem; }
+  .img .pdfthumb { cursor: zoom-in; overflow: hidden; align-items: flex-start; }
+  .img .pdfthumb canvas { width: 100%; height: auto; display: block; }
   .img .ficon { aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; background: #fff;
     font-size: 2rem; font-weight: 800; color: var(--accent); letter-spacing: .05em; }
   #img-path { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; font-size: 1.2rem; font-weight: 700; margin: .4rem 0 .8rem; }
@@ -924,7 +927,20 @@
       else if (e.key === "Escape" && !document.fullscreenElement) close();
     });
     let rt; window.addEventListener("resize", () => { if (!box.hidden) { clearTimeout(rt); rt = setTimeout(() => show(idx), 150); } });
-    return { open };
+    async function thumb(url, w) {
+      const L = await lib();
+      const d = await L.getDocument({ url }).promise;
+      try {
+        const page = await d.getPage(1);
+        const v1 = page.getViewport({ scale: 1 });
+        const vp = page.getViewport({ scale: (w / v1.width) * (window.devicePixelRatio || 1) });
+        const c = document.createElement("canvas");
+        c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+        await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+        return c;
+      } finally { d.destroy(); }
+    }
+    return { open, thumb };
   })();
 
   /* ---------- Images (dépôt GitHub privé donnees-outils) ---------- */
@@ -937,7 +953,21 @@
     const gh = (path, opts = {}, t = tok()) => fetch(API + path, { cache: "no-store", ...opts,
       headers: { Authorization: "Bearer " + t, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(opts.headers || {}) } });
     const status = (t, err) => { const el = $("#img-status"); el.textContent = t; el.classList.toggle("err", !!err); };
-    let items = [], folders = [], urls = {}, busy = 0, cur = "";
+    let items = [], folders = [], urls = {}, busy = 0, cur = "", thumbs = {};
+    // aperçu de la 1re page des PDF, un par un
+    let thumbRun = 0;
+    async function pdfThumbs() {
+      const my = ++thumbRun;
+      for (const f of items.filter((x) => isPdf(x.name))) {
+        if (my !== thumbRun) return;
+        try {
+          if (!thumbs[f.sha]) thumbs[f.sha] = await PV.thumb(await ensure(f), 260);
+          const box = document.querySelector(`.img[data-sha="${f.sha}"] .pdfthumb`);
+          if (box) box.replaceChildren(thumbs[f.sha].cloneNode ? copyCanvas(thumbs[f.sha]) : thumbs[f.sha]);
+        } catch {}
+      }
+    }
+    function copyCanvas(c) { const n = document.createElement("canvas"); n.width = c.width; n.height = c.height; n.getContext("2d").drawImage(c, 0, 0); return n; }
     const DEFAULT_FOLDERS = ["Sixième", "Troisième"];
     const base = () => DIR + (cur ? "/" + cur : "");
     const enc = (path) => path.split("/").map(encodeURIComponent).join("/");
@@ -1073,7 +1103,7 @@
           <div class="meta"><strong>${esc(n)}</strong><br>Dossier</div>
         </div>`).join("") + items.map((f) => `
         <div class="img" data-sha="${esc(f.sha)}">
-          ${isImg(f.name) ? `<img alt="${esc(f.name)}" ${urls[f.sha] ? `src="${urls[f.sha]}"` : ""}>` : `<div class="ficon">${esc(ext(f.name))}</div>`}
+          ${isImg(f.name) ? `<img alt="${esc(f.name)}" ${urls[f.sha] ? `src="${urls[f.sha]}"` : ""}>` : `<div class="ficon ${isPdf(f.name) ? "pdfthumb" : ""}" ${isPdf(f.name) ? `data-view="${esc(f.sha)}" title="Ouvrir"` : ""}>${thumbs[f.sha] ? "" : esc(ext(f.name))}</div>`}
           <div class="meta"><strong>${esc(label(f.name).split(" · ").pop())}</strong><br>${esc(label(f.name).split(" · ").length > 1 ? label(f.name).split(" · ")[0] : "")} ${esc(size(f.size))}</div>
           <div class="row">
             ${isPdf(f.name) || isImg(f.name) ? `<button class="btn small" data-view="${esc(f.sha)}">Ouvrir</button>` : ""}
@@ -1081,6 +1111,7 @@
             <button class="btn small danger" data-del="${esc(f.sha)}">Supprimer</button>
           </div>
         </div>`).join("");
+      pdfThumbs();
     }
 
     const b64 = (blob) => new Promise((ok, ko) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = ko; fr.readAsDataURL(blob); });
