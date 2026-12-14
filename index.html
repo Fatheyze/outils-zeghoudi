@@ -154,6 +154,8 @@
   .ev b { display: block; font-size: 1rem; }
   .ev { background: #2c5aa0; }
   .ev.changed { background: #0e8a9a; }
+  .ev.free { background: #eaff00 !important; color: #3a3a00; box-shadow: none; border: 2px dashed #b5c400; font-weight: 700; }
+  .ev.off.freed { background: #eaff00 !important; color: #3a3a00; text-decoration: none; }
   .ev.off { background: #bfc4c2 !important; color: #444; text-decoration: line-through; }
   .ev.other { background: #6b7b8c !important; }
   .ev.now { outline: 3px solid #ffd54a; }
@@ -585,7 +587,9 @@
   const EDT = (() => {
     const API = "https://api.github.com/repos/fatheyze/donnees-outils/contents/edt-pronote.ics?ref=main";
     const KEY = "nuage-github-cle", CACHE = "oz.edt-cache";
-    const START = 8, END = 18, PX = 62; // heures affichées et pixels par heure
+    const START = 8, END = 18, PX = 62;
+    // Créneaux du collège (heure.minutes) ; pause de midi 12h35–13h05 exclue
+    const SLOTS = [[8.40, 9.40], [9.40, 10.45], [10.45, 11.45], [11.45, 12.35], [13.05, 14.00], [14.00, 15.10], [15.10, 16.00], [16.00, 17.00]]; // heures affichées et pixels par heure
     const tok = () => { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } };
     let events = [], fetchedAt = null, monday = mondayOf(new Date()), timer = null;
 
@@ -686,13 +690,25 @@
       h += days.map((d) => {
         let col = ""; for (let x = 1; x < END - START; x++) col += `<div class="edt-line" style="top:${x * PX}px"></div>`;
         const dayEv = wk.filter((e) => !e.allDay && sameDay(e.start, d));
+        // Créneaux libres (pour placer du RCD) : jaune fluo
+        const holiday = wk.some((e) => e.allDay && e.start <= d && e.end > d && /vacances|férié/i.test(e.title + " " + e.sub + " " + e.cat));
+        if (!holiday && d.getDay() >= 1 && d.getDay() <= 5) {
+          SLOTS.filter((sl) => !(d.getDay() === 3 && sl[0] >= 12)).forEach(([a, b]) => {
+            const s0 = new Date(d), s1 = new Date(d);
+            s0.setHours(Math.floor(a), Math.round((a % 1) * 100)); s1.setHours(Math.floor(b), Math.round((b % 1) * 100));
+            if (dayEv.some((e) => e.start < s1 && e.end > s0)) return;
+            const t = top(s0);
+            col += `<div class="ev free" style="top:${t}px;height:${top(s1) - t - 2}px">Libre<br>${hm(s0)}–${hm(s1)}</div>`;
+          });
+        }
         // un cours annulé remplacé par un autre sur le même créneau n'est pas affiché
         dayEv.filter((e) => !(e.off && dayEv.some((o) => !o.off && o.start < e.end && o.end > e.start))).forEach((e) => {
           const t = top(e.start), hh = Math.max(22, top(e.end) - t - 2);
           const isNow = e.start <= now && e.end > now && !e.off;
-          col += `<div class="ev ${e.off ? "off" : ""} ${e.isCourse ? "" : "other"} ${e.changed ? "changed" : ""} ${isNow ? "now" : ""}" style="top:${t}px;height:${hh}px"
+          const freed = e.off && !(holiday || d.getDay() === 0 || d.getDay() === 6);
+          col += `<div class="ev ${e.off ? "off" : ""} ${freed ? "freed" : ""} ${e.isCourse ? "" : "other"} ${e.changed ? "changed" : ""} ${isNow ? "now" : ""}" style="top:${t}px;height:${hh}px"
             title="${esc(`${hm(e.start)}–${hm(e.end)} ${e.status ? e.status + " : " : ""}${e.sub ? e.sub + " - " : ""}${e.title} ${e.room}`)}">
-            <b>${esc(e.title)}${e.room ? " · " + esc(e.room) : ""}</b>${hm(e.start)}–${hm(e.end)}${e.status ? " · " + esc(e.status.replace(/ de .*$/, "")) : ""}</div>`;
+            <b>${freed ? "Libre · " : ""}${esc(e.title)}${e.room ? " · " + esc(e.room) : ""}</b>${hm(e.start)}–${hm(e.end)}${e.status ? " · " + esc(e.status.replace(/ de .*$/, "")) : ""}</div>`;
         });
         if (sameDay(d, now) && now.getHours() >= START && now.getHours() < END) col += `<div class="edt-nowline" style="top:${top(now)}px"></div>`;
         return `<div class="edt-col ${sameDay(d, now) ? "today" : ""}">${col}</div>`;
