@@ -190,6 +190,18 @@
   .folder .meta strong { font-size: 1.15rem; color: var(--ink); }
   #img-path button.over { background: #e7f3ee; outline: 2px dashed var(--accent); }
   .img[draggable="true"] { cursor: grab; }
+  #trash {
+    position: fixed; right: 2rem; bottom: 2rem; z-index: 40; width: 9rem; height: 9rem; border-radius: 50%;
+    background: #fff; border: 4px dashed var(--danger); display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-size: 3.5rem; box-shadow: 0 10px 30px rgba(0,0,0,.4); transition: transform .15s, background .15s;
+  }
+  #trash[hidden] { display: none; }
+  #trash span { font-size: .75rem; font-weight: 700; color: var(--danger); text-align: center; padding: 0 .6rem; }
+  #trash.over { transform: scale(1.15); background: #fde2df; }
+  #confirm { position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+  #confirm[hidden] { display: none; }
+  #confirm .card { max-width: 30rem; font-size: 1.15rem; }
+  .img.pressed { outline: 3px dashed var(--danger); }
   .folder.over { border-color: var(--accent); background: #e7f3ee; outline: 3px dashed var(--accent); }
   #img-key details { margin-top: .6rem; }
   #img-key ol { line-height: 1.6; }
@@ -360,6 +372,14 @@
     </div>
   </section>
   <div id="viewer"><img alt=""></div>
+  <div id="trash" hidden>🗑<span>Glisse ici pour supprimer</span></div>
+  <div id="confirm" hidden><div class="card">
+    <p id="confirm-text"></p>
+    <div class="row" style="justify-content:flex-end">
+      <button class="btn secondary" id="confirm-no">Annuler</button>
+      <button class="btn danger" id="confirm-yes">Supprimer</button>
+    </div>
+  </div></div>
   <div id="pv" hidden>
     <div class="pv-bar">
       <strong id="pv-title"></strong>
@@ -1167,7 +1187,7 @@
         (viewable().length ? `<button class="btn small" id="img-session" style="margin-left:.8rem">▶ Mode séance (${viewable().length} documents)</button>` : "") +
         (cur && !items.length && !folders.length ? `<button class="del-folder" id="img-delfolder">Supprimer ce dossier</button>` : "");
       $("#img-grid").innerHTML = folders.map((n) => `
-        <div class="img folder" data-folder="${esc(n)}" title="Ouvrir le dossier, ou glisse des fichiers dessus">
+        <div class="img folder" data-folder="${esc(n)}" draggable="true" title="Ouvrir le dossier, ou glisse des fichiers dessus. Pour le supprimer, glisse-le dans la poubelle.">
           <div class="ficon">📁</div>
           <div class="meta"><strong>${esc(n)}</strong><br>Dossier</div>
         </div>`).join("") + items.map((f) => `
@@ -1257,17 +1277,79 @@
     grid.addEventListener("drop", (e) => {
       const f = e.target.closest(".folder"); if (!f) return;
       e.preventDefault(); f.classList.remove("over");
+      if (draggedFolder) return;
       if (dragged) return move(dragged, (cur ? cur + "/" : "") + f.dataset.folder);
       upload(e.dataTransfer.files, f.dataset.folder);
     });
     // Déplacer un fichier déjà enregistré : on le glisse sur un dossier ou sur le chemin du haut
     let dragged = null;
     grid.addEventListener("dragstart", (e) => {
+      const fo = e.target.closest(".folder");
+      if (fo) { draggedFolder = (cur ? cur + "/" : "") + fo.dataset.folder; dragged = null; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", fo.dataset.folder); trash.hidden = false; return; }
       const c = e.target.closest(".img[data-sha]"); if (!c) return;
+      trash.hidden = false;
       dragged = items.find((x) => x.sha === c.dataset.sha) || null;
       e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.dataset.sha);
     });
-    document.addEventListener("dragend", () => { dragged = null; $$(".over").forEach((x) => x.classList.remove("over")); });
+    document.addEventListener("dragend", () => {
+      dragged = null; draggedFolder = null; trash.hidden = true; clearTimeout(pressT);
+      $$(".over, .pressed").forEach((x) => x.classList.remove("over", "pressed"));
+    });
+
+    /* ---- Poubelle : appui long (ou début du glisser) sur un dossier ou un fichier ---- */
+    let draggedFolder = null, pressT = null;
+    const trash = $("#trash");
+    grid.addEventListener("pointerdown", (e) => {
+      const c = e.target.closest(".img"); if (!c || e.target.closest("button")) return;
+      clearTimeout(pressT);
+      pressT = setTimeout(() => { c.classList.add("pressed"); c.dataset.lp = "1"; trash.hidden = false; }, 500);
+    });
+    ["pointerup", "pointercancel"].forEach((t) => document.addEventListener(t, () => {
+      clearTimeout(pressT);
+      if (!dragged && !draggedFolder) setTimeout(() => { if (!dragged && !draggedFolder) { trash.hidden = true; $$(".pressed").forEach((x) => x.classList.remove("pressed")); } }, 300);
+    }));
+    trash.addEventListener("dragover", (e) => { if (dragged || draggedFolder) { e.preventDefault(); trash.classList.add("over"); } });
+    trash.addEventListener("dragleave", () => trash.classList.remove("over"));
+    trash.addEventListener("drop", (e) => {
+      e.preventDefault(); e.stopPropagation(); trash.classList.remove("over"); trash.hidden = true;
+      const f = dragged, d = draggedFolder; dragged = null; draggedFolder = null;
+      if (d) trashFolder(d); else if (f) trashFile(f);
+    });
+    function ask(text) {
+      return new Promise((ok) => {
+        $("#confirm-text").textContent = text; $("#confirm").hidden = false;
+        const done = (v) => { $("#confirm").hidden = true; $("#confirm-yes").onclick = $("#confirm-no").onclick = null; ok(v); };
+        $("#confirm-yes").onclick = () => done(true); $("#confirm-no").onclick = () => done(false);
+      });
+    }
+    async function trashFile(f) {
+      if (!(await ask(`Supprimer « ${shown(f)} » ?`))) return;
+      const r = await gh(`/contents/${enc(f.path)}`, { method: "DELETE", body: JSON.stringify({ message: "Fichier supprimé : " + shown(f), sha: f.sha, branch: "main" }) }).catch(() => null);
+      if (!r || !r.ok) return status("La suppression a échoué.", true);
+      items = items.filter((x) => x.sha !== f.sha); render(); status(`« ${shown(f)} » supprimé.`);
+    }
+    async function trashFolder(rel) {
+      const full = DIR + "/" + rel, name = rel.split("/").pop();
+      status("Recherche du contenu du dossier…");
+      const t = await gh(`/git/trees/main?recursive=1`).then((x) => x.ok ? x.json() : null).catch(() => null);
+      if (!t) return status("Impossible de lire le contenu du dossier.", true);
+      const all = t.tree.filter((x) => x.type === "blob" && x.path.startsWith(full + "/"));
+      const real = all.filter((x) => !x.path.endsWith("/.dossier"));
+      const subs = new Set(all.map((x) => x.path.slice(full.length + 1).split("/").slice(0, -1).join("/")).filter(Boolean)).size;
+      status("");
+      const msg = real.length
+        ? `Supprimer le dossier « ${name} » et tout ce qu'il contient : ${real.length} fichier(s)${subs ? " et " + subs + " sous-dossier(s)" : ""} ? C'est définitif.`
+        : `Supprimer le dossier vide « ${name} » ?`;
+      if (!(await ask(msg))) return;
+      let k = 0, fail = 0;
+      for (const x of all) {
+        status(`Suppression ${++k} sur ${all.length}…`);
+        const r = await gh(`/contents/${enc(x.path)}`, { method: "DELETE", body: JSON.stringify({ message: "Dossier supprimé : " + rel, sha: x.sha, branch: "main" }) }).catch(() => null);
+        if (!r || !r.ok) fail++;
+      }
+      folders = folders.filter((n) => n !== name); render();
+      status(fail ? `${fail} fichier(s) n'ont pas pu être supprimés. Clique sur Actualiser.` : `Dossier « ${name} » supprimé.`, fail > 0);
+    }
     const path = $("#img-path");
     path.addEventListener("dragover", (e) => { const b = e.target.closest("[data-open]"); if (b && dragged && b.dataset.open !== cur) { e.preventDefault(); b.classList.add("over"); } });
     path.addEventListener("dragleave", (e) => { const b = e.target.closest("[data-open]"); if (b) b.classList.remove("over"); });
@@ -1295,6 +1377,7 @@
     // évite que le navigateur ouvre un fichier lâché à côté d'une zone
     ["dragover", "drop"].forEach((t) => document.addEventListener(t, (e) => { if ($("#tool-images").classList.contains("active")) e.preventDefault(); }));
     $("#img-grid").addEventListener("click", (e) => {
+      const lp = e.target.closest("[data-lp]"); if (lp) { delete lp.dataset.lp; return; } // fin d'un appui long : pas d'ouverture
       const fo = e.target.closest("[data-folder]"); if (fo) return open((cur ? cur + "/" : "") + fo.dataset.folder);
       const d = e.target.closest("[data-del]"); if (d) return del(d.dataset.del, d);
       const g = e.target.closest("[data-get]"); if (g) { const f = items.find((x) => x.sha === g.dataset.get); if (f) { status("Téléchargement de " + label(f.name).split(" · ").pop() + "…"); fetchImg(f, true); } return; }
