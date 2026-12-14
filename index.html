@@ -182,8 +182,8 @@
   .img .ficon { aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; background: #fff;
     font-size: 2rem; font-weight: 800; color: var(--accent); letter-spacing: .05em; }
   #img-path { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; font-size: 1.2rem; font-weight: 700; margin: .4rem 0 .8rem; }
-  #img-path button { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; padding: .2rem .3rem; border-radius: 6px; }
-  #img-path button:hover { background: #e7f3ee; }
+  #img-path button:not(.btn) { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; padding: .2rem .3rem; border-radius: 6px; }
+  #img-path button:not(.btn):hover { background: #e7f3ee; }
   #img-path .del-folder { font-size: .9rem; font-weight: 600; color: var(--danger); margin-left: auto; }
   .folder { cursor: pointer; border: 2px solid #e6c65c; background: #fff8dc; }
   .folder .ficon { background: #fff8dc; font-size: 4rem; }
@@ -197,6 +197,19 @@
   .pv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem .8rem; background: #0f1613; color: #fff; }
   .pv-bar strong { margin-right: auto; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
   #pv-count { font-weight: 700; margin-right: .4rem; }
+  #pv-docs { display: flex; gap: .5rem; overflow-x: auto; padding: .5rem .8rem; background: #141d19; border-bottom: 1px solid #2a3832; }
+  #pv.onedoc #pv-docs, #pv.onedoc #pv-docprev, #pv.onedoc #pv-docnext { display: none; }
+  #pv-docs button {
+    flex: none; width: 130px; border: 3px solid transparent; border-radius: 8px; background: #22302a; color: #fff;
+    padding: .3rem; cursor: pointer; display: flex; flex-direction: column; gap: .25rem; font: inherit; font-size: .8rem; text-align: left;
+  }
+  #pv-docs button.on { border-color: #eaff00; }
+  #pv-docs i { display: block; height: 70px; overflow: hidden; background: #fff; border-radius: 4px; }
+  #pv-docs i canvas, #pv-docs i img { width: 100%; height: auto; display: block; }
+  #pv-docs span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #pv.onepage #pv-thumbs { display: none; }
+  #pv:fullscreen #pv-docs { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; opacity: 0; transition: opacity .3s; background: rgba(20,29,25,.92); }
+  #pv:fullscreen #pv-docs:hover { opacity: 1; }
   .pv-body { flex: 1; display: flex; min-height: 0; }
   #pv-thumbs { width: 170px; overflow-y: auto; padding: .6rem; display: flex; flex-direction: column; gap: .6rem; background: #141d19; }
   #pv.nothumbs #pv-thumbs { display: none; }
@@ -210,7 +223,8 @@
   #pv-wait { position: absolute; color: #fff; font-size: 1.3rem; font-weight: 700; pointer-events: none; }
   #pv:fullscreen .pv-bar { opacity: 0; transition: opacity .3s; position: absolute; left: 0; right: 0; top: 0; z-index: 2; }
   #pv:fullscreen .pv-bar:hover { opacity: 1; }
-  #pv:fullscreen #pv-thumbs { display: none; }
+  #pv:fullscreen #pv-thumbs { position: absolute; left: 0; top: 0; bottom: 0; z-index: 2; opacity: 0; transition: opacity .3s; background: rgba(20,29,25,.92); }
+  #pv:fullscreen #pv-thumbs:hover { opacity: 1; }
   @media (max-width: 700px) { #pv-thumbs { width: 90px; } }
   #viewer {
     position: fixed; inset: 0; background: rgba(0,0,0,.88); display: none;
@@ -350,10 +364,13 @@
       <span id="pv-count"></span>
       <button class="btn small secondary" id="pv-prev" aria-label="Page précédente">◀</button>
       <button class="btn small secondary" id="pv-next" aria-label="Page suivante">▶</button>
+      <button class="btn small secondary" id="pv-docprev" aria-label="Document précédent">⏮ Doc.</button>
+      <button class="btn small secondary" id="pv-docnext" aria-label="Document suivant">Doc. ⏭</button>
       <button class="btn small secondary" id="pv-thumbs-toggle">Miniatures</button>
       <button class="btn small" id="pv-full">Plein écran</button>
       <button class="btn small secondary" id="pv-close">✕ Fermer</button>
     </div>
+    <div id="pv-docs"></div>
     <div class="pv-body">
       <aside id="pv-thumbs"></aside>
       <div id="pv-main"><div id="pv-stage"></div><div id="pv-wait"></div></div>
@@ -818,10 +835,14 @@
   })();
 
   /* ---------- Visionneuse PDF et images (pour projeter) ---------- */
+  // Une « séance » = tous les PDF et images d'un dossier, dans l'ordre choisi.
+  // Bandeau du haut : les documents (clic pour passer de l'un à l'autre, glisser pour changer l'ordre).
+  // Colonne de gauche : les pages du document ouvert.
   const PV = (() => {
     const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
-    let pdfLib = null, doc = null, pages = [], idx = 0, token = 0;
-    const box = $("#pv"), stage = $("#pv-stage"), thumbs = $("#pv-thumbs"), wait = $("#pv-wait");
+    let pdfLib = null, docs = [], di = 0, pdf = null, pages = [], idx = 0, token = 0, opts = {};
+    const box = $("#pv"), stage = $("#pv-stage"), thumbs = $("#pv-thumbs"), wait = $("#pv-wait"), strip = $("#pv-docs");
+    const dpr = () => window.devicePixelRatio || 1;
     function lib() {
       if (pdfLib) return Promise.resolve(pdfLib);
       return new Promise((ok, ko) => {
@@ -832,114 +853,142 @@
         document.head.appendChild(sc);
       });
     }
-    async function pdfCanvas(n, w, h) {
-      const page = await doc.getPage(n);
+    async function render(d, n, w, h) {
+      const page = await d.getPage(n);
       const v1 = page.getViewport({ scale: 1 });
-      const scale = Math.min(w / v1.width, h ? h / v1.height : Infinity) * (window.devicePixelRatio || 1);
-      const vp = page.getViewport({ scale });
+      const vp = page.getViewport({ scale: Math.min(w / v1.width, h ? h / v1.height : Infinity) * dpr() });
       const c = document.createElement("canvas");
       c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
-      c.style.width = Math.floor(vp.width / (window.devicePixelRatio || 1)) + "px";
+      c.style.width = Math.floor(vp.width / dpr()) + "px";
       await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
       return c;
     }
+    // miniature de la 1re page (liste des fichiers et bandeau)
+    const thumbCache = {};
+    async function thumb(url, w) {
+      const key = url + "|" + w;
+      if (!thumbCache[key]) thumbCache[key] = (async () => {
+        const L = await lib(), d = await L.getDocument({ url }).promise;
+        try { return await render(d, 1, w); } finally { d.destroy(); }
+      })();
+      const c = await thumbCache[key], n = document.createElement("canvas");
+      n.width = c.width; n.height = c.height; n.style.width = c.style.width; n.getContext("2d").drawImage(c, 0, 0);
+      return n;
+    }
+    const isPdfName = (n) => /\.pdf$/i.test(n);
+
+    async function loadDoc(k, atEnd) {
+      di = Math.max(0, Math.min(docs.length - 1, k));
+      const my = ++token, d = docs[di];
+      $("#pv-title").textContent = d.title;
+      $$("#pv-docs button").forEach((b, j) => { b.classList.toggle("on", j === di); if (j === di) b.scrollIntoView({ block: "nearest", inline: "nearest" }); });
+      stage.replaceChildren(); thumbs.innerHTML = ""; wait.textContent = "Ouverture…"; pages = [];
+      if (pdf) { pdf.destroy(); pdf = null; }
+      try {
+        if (isPdfName(d.name)) {
+          const [L, url] = await Promise.all([lib(), opts.ensure(d.file)]);
+          const p = await L.getDocument({ url }).promise;
+          if (my !== token) { p.destroy(); return; }
+          pdf = p; pages = Array.from({ length: p.numPages }, (_, j) => j + 1);
+        } else pages = [0];
+        box.classList.toggle("onepage", pages.length === 1);
+        await show(atEnd ? pages.length - 1 : 0);
+        pageThumbs(my);
+      } catch { wait.textContent = "Impossible d'ouvrir ce fichier."; }
+    }
     async function show(i) {
-      if (!pages.length) return;
-      idx = Math.max(0, Math.min(pages.length - 1, i));
-      const my = ++token;
-      $("#pv-count").textContent = `${idx + 1} / ${pages.length}`;
+      if (!docs.length || !pages.length) return;
+      if (i >= pages.length) { if (di < docs.length - 1) return loadDoc(di + 1); i = pages.length - 1; }
+      if (i < 0) { if (di > 0) return loadDoc(di - 1, true); i = 0; }
+      idx = i;
+      const my = ++token, d = docs[di];
+      $("#pv-count").textContent = pages.length > 1 ? `page ${idx + 1} / ${pages.length}` : "";
       $$("#pv-thumbs button").forEach((b, k) => { b.classList.toggle("on", k === idx); if (k === idx) b.scrollIntoView({ block: "nearest" }); });
       const W = stage.clientWidth - 24, H = stage.clientHeight - 24;
-      const pg = pages[idx];
-      if (pg.pdf) {
-        wait.textContent = "…";
-        const c = await pdfCanvas(pg.n, W, H);
-        if (my !== token) return;
-        stage.replaceChildren(c);
-      } else {
-        wait.textContent = "…";
-        const url = await pg.url();
-        if (my !== token) return;
-        const im = new Image(); im.src = url; im.alt = pg.name;
-        stage.replaceChildren(im);
-      }
-      wait.textContent = "";
+      wait.textContent = "…";
+      let el;
+      if (pdf) el = await render(pdf, pages[idx], W, H);
+      else { el = new Image(); el.src = await opts.ensure(d.file); el.alt = d.title; }
+      if (my !== token) return;
+      stage.replaceChildren(el); wait.textContent = "";
+      token = my; // garde la main pour les miniatures
     }
-    async function buildThumbs() {
-      thumbs.innerHTML = pages.map((p, k) => `<button data-k="${k}" aria-label="Page ${k + 1}"><span>${k + 1}</span></button>`).join("");
-      const my = token;
+    async function pageThumbs(my) {
+      if (pages.length < 2) return;
+      thumbs.innerHTML = pages.map((_, k) => `<button data-k="${k}" class="${k === idx ? "on" : ""}" aria-label="Page ${k + 1}"><span>${k + 1}</span></button>`).join("");
+      const p = pdf;
       for (let k = 0; k < pages.length; k++) {
-        if (box.hidden) return;
+        if (box.hidden || p !== pdf) return;
         const b = thumbs.children[k]; if (!b) return;
-        try {
-          if (pages[k].pdf) b.prepend(await pdfCanvas(pages[k].n, 140));
-          else { const im = new Image(); im.src = await pages[k].url(); b.prepend(im); }
-        } catch {}
+        try { b.prepend(await render(p, pages[k], 140)); } catch { return; }
       }
     }
-    async function open(f, list, ensure, title) {
-      box.hidden = false; box.classList.remove("nothumbs");
-      $("#pv-title").textContent = title || f.name;
-      stage.replaceChildren(); thumbs.innerHTML = ""; wait.textContent = "Ouverture…";
-      pages = []; doc = null;
-      try {
-        if (/\.pdf$/i.test(f.name)) {
-          const [L, url] = await Promise.all([lib(), ensure(f)]);
-          doc = await L.getDocument({ url }).promise;
-          pages = Array.from({ length: doc.numPages }, (_, k) => ({ pdf: true, n: k + 1 }));
-          if (pages.length === 1) box.classList.add("nothumbs");
-        } else {
-          // les images du dossier défilent comme des pages
-          const imgs = list.filter((x) => /\.(png|jpe?g|gif|webp|svg)$/i.test(x.name));
-          pages = imgs.map((x) => ({ name: x.name, url: () => ensure(x) }));
-          if (pages.length === 1) box.classList.add("nothumbs");
-          idx = imgs.findIndex((x) => x.sha === f.sha);
-        }
-        await show(doc ? 0 : idx);
-        buildThumbs();
-      } catch (e) { wait.textContent = "Impossible d'ouvrir ce fichier."; }
+    function buildStrip() {
+      strip.innerHTML = docs.map((d, j) => `<button draggable="true" data-d="${j}" class="${j === di ? "on" : ""}" title="${esc(d.title)}">
+        <i></i><span>${j + 1}. ${esc(d.title.replace(/\.\w+$/, ""))}</span></button>`).join("");
+      docs.forEach(async (d, j) => {
+        try {
+          const url = await opts.ensure(d.file);
+          const el = isPdfName(d.name) ? await thumb(url, 120) : Object.assign(new Image(), { src: url });
+          const b = strip.querySelector(`[data-d="${j}"] i`); if (b) b.replaceChildren(el);
+        } catch {}
+      });
+    }
+    // glisser un document du bandeau pour changer l'ordre
+    let dragFrom = null;
+    strip.addEventListener("dragstart", (e) => { const b = e.target.closest("[data-d]"); if (b) { dragFrom = +b.dataset.d; e.dataTransfer.effectAllowed = "move"; } });
+    strip.addEventListener("dragover", (e) => { if (dragFrom !== null && e.target.closest("[data-d]")) e.preventDefault(); });
+    strip.addEventListener("drop", (e) => {
+      const b = e.target.closest("[data-d]"); if (dragFrom === null || !b) return;
+      e.preventDefault(); e.stopPropagation();
+      const to = +b.dataset.d, cur = docs[di];
+      const [m] = docs.splice(dragFrom, 1); docs.splice(to, 0, m);
+      dragFrom = null; di = docs.indexOf(cur);
+      buildStrip();
+      if (opts.onOrder) opts.onOrder(docs.map((d) => d.name));
+    });
+    strip.addEventListener("dragend", () => { dragFrom = null; });
+
+    function open(list, start, o) {
+      opts = o; docs = list;
+      if (!docs.length) return;
+      box.hidden = false; box.classList.toggle("onedoc", docs.length === 1);
+      buildStrip();
+      loadDoc(start);
+      if (o.full) box.requestFullscreen?.().catch(() => {});
     }
     function close() {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      box.hidden = true; token++; stage.replaceChildren(); thumbs.innerHTML = "";
-      if (doc) { doc.destroy(); doc = null; }
+      box.hidden = true; token++; stage.replaceChildren(); thumbs.innerHTML = ""; strip.innerHTML = "";
+      if (pdf) { pdf.destroy(); pdf = null; }
     }
     $("#pv-prev").addEventListener("click", () => show(idx - 1));
     $("#pv-next").addEventListener("click", () => show(idx + 1));
+    $("#pv-docprev").addEventListener("click", () => loadDoc(di - 1));
+    $("#pv-docnext").addEventListener("click", () => loadDoc(di + 1));
     $("#pv-close").addEventListener("click", close);
     $("#pv-thumbs-toggle").addEventListener("click", () => { box.classList.toggle("nothumbs"); setTimeout(() => show(idx), 50); });
     $("#pv-full").addEventListener("click", () => {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       else box.requestFullscreen?.().catch(() => {});
     });
-    document.addEventListener("fullscreenchange", () => { if (!box.hidden) setTimeout(() => show(idx), 120); });
+    document.addEventListener("fullscreenchange", () => { if (!box.hidden) setTimeout(() => show(idx), 150); });
     thumbs.addEventListener("click", (e) => { const b = e.target.closest("[data-k]"); if (b) show(+b.dataset.k); });
+    strip.addEventListener("click", (e) => { const b = e.target.closest("[data-d]"); if (b) loadDoc(+b.dataset.d); });
     $("#pv-main").addEventListener("click", (e) => {
       const r = e.currentTarget.getBoundingClientRect();
       show(e.clientX - r.left < r.width / 3 ? idx - 1 : idx + 1);
     });
     document.addEventListener("keydown", (e) => {
-      if (box.hidden) return;
+      if (box.hidden || e.target.matches("input, textarea")) return;
       if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); show(idx + 1); }
       else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) { e.preventDefault(); show(idx - 1); }
       else if (e.key === "Home") show(0);
       else if (e.key === "End") show(pages.length - 1);
+      else if (/^[1-9]$/.test(e.key) && +e.key <= docs.length) loadDoc(+e.key - 1);
       else if (e.key === "Escape" && !document.fullscreenElement) close();
     });
     let rt; window.addEventListener("resize", () => { if (!box.hidden) { clearTimeout(rt); rt = setTimeout(() => show(idx), 150); } });
-    async function thumb(url, w) {
-      const L = await lib();
-      const d = await L.getDocument({ url }).promise;
-      try {
-        const page = await d.getPage(1);
-        const v1 = page.getViewport({ scale: 1 });
-        const vp = page.getViewport({ scale: (w / v1.width) * (window.devicePixelRatio || 1) });
-        const c = document.createElement("canvas");
-        c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
-        await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
-        return c;
-      } finally { d.destroy(); }
-    }
     return { open, thumb };
   })();
 
@@ -954,6 +1003,23 @@
       headers: { Authorization: "Bearer " + t, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(opts.headers || {}) } });
     const status = (t, err) => { const el = $("#img-status"); el.textContent = t; el.classList.toggle("err", !!err); };
     let items = [], folders = [], urls = {}, busy = 0, cur = "", thumbs = {};
+    // ordre des documents d'un dossier (choisi en glissant dans la visionneuse), gardé dans ce navigateur
+    const orderKey = () => "oz.ordre:" + cur;
+    const shown = (f) => label(f.name).split(" · ").pop();
+    function sortItems() {
+      let order = []; try { order = JSON.parse(localStorage.getItem(orderKey()) || "[]"); } catch {}
+      const pos = (f) => { const i = order.indexOf(f.name); return i < 0 ? 1e6 : i; };
+      items.sort((a, b) => pos(a) - pos(b) || shown(a).localeCompare(shown(b), "fr", { numeric: true }));
+    }
+    const viewable = () => items.filter((f) => /\.(pdf|png|jpe?g|gif|webp|svg)$/i.test(f.name));
+    function startSession(f, full) {
+      const docs = viewable().map((x) => ({ name: x.name, title: shown(x), file: x }));
+      const k = f ? Math.max(0, docs.findIndex((d) => d.file.sha === f.sha)) : 0;
+      PV.open(docs, k, { ensure, full, onOrder: (names) => {
+        try { localStorage.setItem(orderKey(), JSON.stringify(names)); } catch {}
+        sortItems(); render();
+      } });
+    }
     // aperçu de la 1re page des PDF, un par un
     let thumbRun = 0;
     async function pdfThumbs() {
@@ -1013,8 +1079,8 @@
       if (!r.ok) return status("Impossible de lire les fichiers (erreur " + r.status + ").", true);
       const list = await r.json();
       folders = list.filter((f) => f.type === "dir").map((f) => f.name).sort((a, b) => a.localeCompare(b, "fr"));
-      items = list.filter((f) => f.type === "file" && f.name !== ".dossier")
-        .sort((a, b) => b.name.localeCompare(a.name));
+      items = list.filter((f) => f.type === "file" && f.name !== ".dossier");
+      sortItems();
       if (!cur && await initFolders()) return load();
       render();
       status([folders.length ? folders.length + " dossier(s)" : "", items.length ? items.length + " fichier(s)" : ""].filter(Boolean).join(", ") || "Dossier vide.");
@@ -1096,6 +1162,7 @@
       const parts = cur ? cur.split("/") : [];
       $("#img-path").innerHTML = `<button data-open="">📁 Mes fichiers</button>` +
         parts.map((p, i) => ` › <button data-open="${esc(parts.slice(0, i + 1).join("/"))}">${esc(p)}</button>`).join("") +
+        (viewable().length ? `<button class="btn small" id="img-session" style="margin-left:.8rem">▶ Mode séance (${viewable().length} documents)</button>` : "") +
         (cur && !items.length && !folders.length ? `<button class="del-folder" id="img-delfolder">Supprimer ce dossier</button>` : "");
       $("#img-grid").innerHTML = folders.map((n) => `
         <div class="img folder" data-folder="${esc(n)}" title="Ouvrir le dossier, ou glisse des fichiers dessus">
@@ -1137,7 +1204,7 @@
           if (!r.ok) throw r;
           const j = await r.json();
           urls[j.content.sha] = URL.createObjectURL(f);
-          if (!sub) items.unshift({ name: j.content.name, path: j.content.path, sha: j.content.sha, size: f.size, type: "file" });
+          if (!sub) items.push({ name: j.content.name, path: j.content.path, sha: j.content.sha, size: f.size, type: "file" });
           render(); done++;
         } catch (e) { failed++; if (e && e.status === 401) { setTok(""); renderKey("La clé n'est plus valable."); break; } }
       }
@@ -1179,6 +1246,7 @@
     $("#img-newname").addEventListener("keydown", (e) => { if (e.key === "Enter") newFolder(); });
     $("#img-path").addEventListener("click", (e) => {
       if (e.target.id === "img-delfolder") return deleteFolder(e.target);
+      if (e.target.id === "img-session") return startSession(null, true);
       const b = e.target.closest("[data-open]"); if (b) open(b.dataset.open);
     });
     const grid = $("#img-grid");
@@ -1196,7 +1264,7 @@
       const d = e.target.closest("[data-del]"); if (d) return del(d.dataset.del, d);
       const g = e.target.closest("[data-get]"); if (g) { const f = items.find((x) => x.sha === g.dataset.get); if (f) { status("Téléchargement de " + label(f.name).split(" · ").pop() + "…"); fetchImg(f, true); } return; }
       const v = e.target.closest("[data-view]") || (e.target.matches(".img img") && e.target.closest(".img"));
-      if (v) { const f = items.find((x) => x.sha === (v.dataset.view || v.dataset.sha)); if (f) PV.open(f, items, ensure, label(f.name).split(" · ").pop()); }
+      if (v) { const f = items.find((x) => x.sha === (v.dataset.view || v.dataset.sha)); if (f) startSession(f, false); }
     });
     $("#viewer").addEventListener("click", () => $("#viewer").classList.remove("open"));
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#viewer").classList.remove("open"); });
