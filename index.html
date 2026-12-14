@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Les outils de Monsieur Zeghoudi</title>
-<meta name="claude:search" content="Boîte à outils de classe pour enseignant sur fond de tableau noir vert : minuteur avec sonnerie, post-it modifiables, espace de fichiers privé retrouvable sur tous les ordinateurs, liens vers la roue des élèves et le générateur de QR codes, groupes aléatoires et compteur de points par équipe. Pensée pour le tableau interactif, en français.">
+<meta name="claude:search" content="Boîte à outils de classe pour enseignant sur fond de tableau noir vert : minuteur avec sonnerie, emploi du temps PRONOTE de la semaine, post-it modifiables, espace de fichiers privé retrouvable sur tous les ordinateurs, liens vers la roue des élèves et le générateur de QR codes, groupes aléatoires et compteur de points par équipe. Pensée pour le tableau interactif, en français.">
 <style>
   :root {
     --bg: #f4f1ea;
@@ -132,6 +132,33 @@
   }
   .note .del:hover { color: #000; }
 
+  /* Emploi du temps */
+  #tool-edt { max-width: 1400px; }
+  .edt-top { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; justify-content: space-between; margin-bottom: .8rem; }
+  .edt-top h2 { margin: 0; }
+  #edt-now { font-size: 1.15rem; font-weight: 700; margin: 0 0 .8rem; }
+  #edt-now span { color: var(--accent); }
+  #edt-grid { display: grid; grid-template-columns: 3.2rem repeat(var(--days), minmax(0, 1fr)); gap: 0 .4rem; }
+  .edt-head { text-align: center; font-weight: 700; padding: .3rem 0; border-bottom: 2px solid var(--line); }
+  .edt-head.today { color: var(--accent); }
+  .edt-allday { font-size: .8rem; text-align: center; color: var(--muted); min-height: 1.2rem; padding: .15rem 0; }
+  .edt-col { position: relative; height: var(--h); border-left: 1px solid var(--line); }
+  .edt-col.today { background: rgba(29,111,95,.06); }
+  .edt-hours { position: relative; height: var(--h); font-size: .8rem; color: var(--muted); }
+  .edt-hours div { position: absolute; right: .3rem; transform: translateY(-50%); }
+  .edt-line { position: absolute; left: 0; right: 0; border-top: 1px dashed #ebe6dc; }
+  .ev {
+    position: absolute; left: 3px; right: 3px; border-radius: 8px; padding: .25rem .4rem; overflow: hidden;
+    color: #fff; font-size: .9rem; line-height: 1.2; box-shadow: 0 1px 3px rgba(0,0,0,.2);
+  }
+  .ev b { display: block; font-size: 1rem; }
+  .ev.off { background: #bfc4c2 !important; color: #444; text-decoration: line-through; }
+  .ev.other { background: #6b7b8c !important; }
+  .ev.now { outline: 3px solid #ffd54a; }
+  .edt-nowline { position: absolute; left: 0; right: 0; border-top: 3px solid var(--danger); z-index: 2; }
+  #edt-msg { margin: .6rem 0; }
+  #edt-msg.err { color: var(--danger); font-weight: 600; }
+
   /* Images */
   #drop {
     border: 3px dashed #9aa5a0; border-radius: 14px; padding: 1.6rem; text-align: center;
@@ -180,6 +207,7 @@
   <h1>Les outils de Monsieur Zeghoudi</h1>
   <nav role="tablist">
     <button role="tab" data-tool="timer" aria-selected="true">⏱ Chronomètre</button>
+    <button role="tab" data-tool="edt" aria-selected="false">📅 Emploi du temps</button>
     <button role="tab" data-tool="notes" aria-selected="false">📝 Post-it</button>
     <button role="tab" data-tool="images" aria-selected="false">📁 Mes fichiers</button>
     <button role="tab" data-tool="groups" aria-selected="false">👥 Groupes</button>
@@ -223,6 +251,25 @@
         <button class="btn secondary" id="t-reset">Réinitialiser</button>
         <button class="btn secondary" id="t-full">Plein écran</button>
       </div>
+    </div>
+  </section>
+
+  <!-- EMPLOI DU TEMPS -->
+  <section class="tool" id="tool-edt">
+    <div class="card">
+      <div class="edt-top">
+        <h2 id="edt-title">Emploi du temps</h2>
+        <div class="row">
+          <button class="btn small secondary" id="edt-prev" aria-label="Semaine précédente">◀</button>
+          <button class="btn small secondary" id="edt-today">Cette semaine</button>
+          <button class="btn small secondary" id="edt-next" aria-label="Semaine suivante">▶</button>
+          <button class="btn small secondary" id="edt-reload">Actualiser</button>
+        </div>
+      </div>
+      <div id="edt-key"></div>
+      <p id="edt-now"></p>
+      <div id="edt-grid"></div>
+      <p id="edt-msg" class="muted"></p>
     </div>
   </section>
 
@@ -339,6 +386,7 @@
     store.set("tab", name);
     if (name === "groups") updateGroupInfo();
     if (name === "images") IMG.show();
+    if (name === "edt") EDT.show();
   }
   $$("nav button").forEach((b) => b.addEventListener("click", () => showTool(b.dataset.tool)));
 
@@ -529,6 +577,145 @@
     notes.splice(+b.dataset.i, 1); saveNotes(); renderNotes();
   });
   renderNotes();
+
+  /* ---------- Emploi du temps PRONOTE ---------- */
+  // La tâche GitHub « edt-pronote » de donnees-outils dépose edt-pronote.ics (lien PRONOTE gardé en secret).
+  const EDT = (() => {
+    const API = "https://api.github.com/repos/fatheyze/donnees-outils/contents/edt-pronote.ics?ref=main";
+    const KEY = "nuage-github-cle", CACHE = "oz.edt-cache";
+    const START = 8, END = 18, PX = 62; // heures affichées et pixels par heure
+    const tok = () => { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } };
+    let events = [], fetchedAt = null, monday = mondayOf(new Date()), timer = null;
+
+    function mondayOf(d) { d = new Date(d); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; }
+    const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    const hm = (d) => `${d.getHours()}h${String(d.getMinutes()).padStart(2, "0")}`;
+    const unesc = (v) => v.replace(/\\n/gi, "\n").replace(/\\([,;\\])/g, "$1");
+    function icsDate(v) {
+      const m = v.match(/(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?/);
+      if (!m) return null;
+      if (!m[4]) return { d: new Date(+m[1], m[2] - 1, +m[3]), allDay: true };
+      const a = [+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]];
+      return { d: m[7] ? new Date(Date.UTC(...a)) : new Date(...a), allDay: false };
+    }
+    function parse(text) {
+      const lines = text.replace(/\r\n[ \t]/g, "").replace(/\n[ \t]/g, "").split(/\r?\n/);
+      const out = []; let cur = null;
+      for (const line of lines) {
+        if (line === "BEGIN:VEVENT") { cur = {}; continue; }
+        if (line === "END:VEVENT") { if (cur && cur.start) out.push(cur); cur = null; continue; }
+        if (!cur) continue;
+        const i = line.indexOf(":"); if (i < 0) continue;
+        const k = line.slice(0, i).split(";")[0], v = line.slice(i + 1);
+        if (k === "DTSTART") { const x = icsDate(v); if (x) { cur.start = x.d; cur.allDay = x.allDay; } }
+        else if (k === "DTEND") { const x = icsDate(v); if (x) cur.end = x.d; }
+        else if (k === "SUMMARY") cur.sum = unesc(v);
+        else if (k === "LOCATION") cur.room = unesc(v);
+        else if (k === "CATEGORIES") cur.cat = unesc(v);
+        else if (k === "COLOR") cur.color = v.trim();
+      }
+      return out.map((e) => {
+        const sum = e.sum || "";
+        const st = (sum.match(/^([^:]+) : /) || [])[1] || "";
+        const main = st ? sum.slice(st.length + 3) : sum;
+        const parts = main.split(" - "), last = parts[parts.length - 1];
+        const isClass = parts.length > 1 && /^(<[^>]+>\s*)?\d\s?[A-Z0-9]/i.test(last);
+        const rest = isClass ? [last] : [], subject = isClass ? parts.slice(0, -1).join(" - ") : main;
+        return { start: e.start, end: e.end || e.start, allDay: e.allDay, room: e.room || "", cat: e.cat || "",
+          color: /^#[0-9a-f]{3,8}$/i.test(e.color || "") ? e.color : "#1d6f5f",
+          status: st, title: rest.length ? rest.join(" - ") : subject, sub: rest.length ? subject : "",
+          off: /annul|absent|abs /i.test(st + " " + (e.cat || "")), isCourse: /^Cours/.test(e.cat || "") };
+      });
+    }
+
+    function setMsg(t, err) { const m = $("#edt-msg"); m.textContent = t; m.classList.toggle("err", !!err); }
+    function keyBox() {
+      $("#edt-key").innerHTML = tok() ? "" : `<p>Pour afficher ton emploi du temps PRONOTE, connecte d'abord ce navigateur avec ta clé GitHub
+        (la même que pour RCD) dans l'onglet <b>📁 Mes fichiers</b>, puis reviens ici.</p>`;
+    }
+
+    async function load() {
+      keyBox();
+      try { const c = JSON.parse(localStorage.getItem(CACHE) || "null"); if (c && !events.length) { events = parse(c.text); fetchedAt = new Date(c.at); render(); } } catch {}
+      if (!tok()) { if (!events.length) render(); return; }
+      setMsg("Mise à jour de l'emploi du temps…");
+      try {
+        const r = await fetch(API, { cache: "no-store", headers: { Authorization: "Bearer " + tok(), Accept: "application/vnd.github.raw+json", "X-GitHub-Api-Version": "2022-11-28" } });
+        if (r.status === 404) return setMsg("Le fichier edt-pronote.ics n'existe pas encore dans donnees-outils.", true);
+        if (r.status === 401) return setMsg("La clé GitHub n'est plus valable : recolle-la dans l'onglet Mes fichiers.", true);
+        if (!r.ok) return setMsg("Lecture impossible (erreur " + r.status + ").", true);
+        const text = await r.text();
+        events = parse(text); fetchedAt = new Date();
+        try { localStorage.setItem(CACHE, JSON.stringify({ text, at: fetchedAt.getTime() })); } catch {}
+        render();
+      } catch { setMsg("Pas de connexion : affichage de la dernière version enregistrée.", true); }
+    }
+
+    function render() {
+      const days = [];
+      for (let i = 0; i < 6; i++) { const d = new Date(monday); d.setDate(d.getDate() + i); days.push(d); }
+      const weekEnd = new Date(monday); weekEnd.setDate(weekEnd.getDate() + 7);
+      const wk = events.filter((e) => e.start < weekEnd && e.end > monday);
+      if (!wk.some((e) => !e.allDay && e.start.getDay() === 6)) days.pop();
+      const now = new Date();
+      const fmt = (d, o) => d.toLocaleDateString("fr-FR", o);
+      $("#edt-title").textContent = "Semaine du " + fmt(days[0], { day: "numeric", month: "long" });
+
+      // Maintenant / prochain cours
+      const courses = events.filter((e) => !e.allDay && !e.off).sort((a, b) => a.start - b.start);
+      const cur = courses.find((e) => e.start <= now && e.end > now);
+      const next = courses.find((e) => e.start > now);
+      const desc = (e) => `${e.title}${e.room ? " (salle " + e.room + ")" : ""}`;
+      $("#edt-now").innerHTML = !events.length ? "" :
+        (cur ? `En ce moment : <span>${esc(desc(cur))}</span> jusqu'à ${hm(cur.end)}. ` : "") +
+        (next ? `Prochain : <span>${esc(desc(next))}</span> ${sameDay(next.start, now) ? "à " + hm(next.start) : fmt(next.start, { weekday: "long", day: "numeric", month: "long" }) + " à " + hm(next.start)}.` : "");
+
+      const H = (END - START) * PX;
+      const g = $("#edt-grid");
+      g.style.setProperty("--days", days.length); g.style.setProperty("--h", H + "px");
+      const top = (d) => Math.max(0, Math.min(H, ((d.getHours() + d.getMinutes() / 60) - START) * PX));
+      let h = `<div></div>` + days.map((d) => `<div class="edt-head ${sameDay(d, now) ? "today" : ""}">${esc(fmt(d, { weekday: "long", day: "numeric" }))}</div>`).join("");
+      h += `<div></div>` + days.map((d) => {
+        const ad = wk.filter((e) => e.allDay && e.start <= d && e.end > d).map((e) => e.title || e.sub);
+        return `<div class="edt-allday">${esc(ad.join(" · "))}</div>`;
+      }).join("");
+      let hours = ""; for (let x = START; x <= END; x++) hours += `<div style="top:${(x - START) * PX}px">${x}h</div>`;
+      h += `<div class="edt-hours">${hours}</div>`;
+      h += days.map((d) => {
+        let col = ""; for (let x = 1; x < END - START; x++) col += `<div class="edt-line" style="top:${x * PX}px"></div>`;
+        const dayEv = wk.filter((e) => !e.allDay && sameDay(e.start, d));
+        // un cours annulé remplacé par un autre sur le même créneau n'est pas affiché
+        dayEv.filter((e) => !(e.off && dayEv.some((o) => !o.off && o.start < e.end && o.end > e.start))).forEach((e) => {
+          const t = top(e.start), hh = Math.max(22, top(e.end) - t - 2);
+          const isNow = e.start <= now && e.end > now && !e.off;
+          col += `<div class="ev ${e.off ? "off" : ""} ${e.isCourse ? "" : "other"} ${isNow ? "now" : ""}" style="top:${t}px;height:${hh}px;background:${e.color}"
+            title="${esc(`${hm(e.start)}–${hm(e.end)} ${e.status ? e.status + " : " : ""}${e.sub ? e.sub + " - " : ""}${e.title} ${e.room}`)}">
+            <b>${esc(e.title)}${e.room ? " · " + esc(e.room) : ""}</b>${hm(e.start)}–${hm(e.end)}${e.status ? "<br>" + esc(e.status) : ""}</div>`;
+        });
+        if (sameDay(d, now) && now.getHours() >= START && now.getHours() < END) col += `<div class="edt-nowline" style="top:${top(now)}px"></div>`;
+        return `<div class="edt-col ${sameDay(d, now) ? "today" : ""}">${col}</div>`;
+      }).join("");
+      g.innerHTML = h;
+      if (events.length) setMsg(`Données PRONOTE récupérées ${fetchedAt ? "le " + fetchedAt.toLocaleDateString("fr-FR") + " à " + hm(fetchedAt) : ""}. PRONOTE est relu automatiquement toutes les 2 heures en journée.`);
+      else if (tok()) setMsg("");
+    }
+
+    $("#edt-prev").addEventListener("click", () => { monday.setDate(monday.getDate() - 7); render(); });
+    $("#edt-next").addEventListener("click", () => { monday.setDate(monday.getDate() + 7); render(); });
+    $("#edt-today").addEventListener("click", () => { monday = mondayOf(new Date()); render(); });
+    $("#edt-reload").addEventListener("click", load);
+    document.addEventListener("keydown", (e) => {
+      if (!$("#tool-edt").classList.contains("active") || e.target.matches("input, textarea, select")) return;
+      if (e.key === "ArrowLeft") $("#edt-prev").click();
+      if (e.key === "ArrowRight") $("#edt-next").click();
+    });
+    return {
+      show() {
+        monday = mondayOf(new Date()); load();
+        clearInterval(timer); timer = setInterval(() => { if ($("#tool-edt").classList.contains("active")) render(); }, 60000);
+      }
+    };
+  })();
 
   /* ---------- Images (dépôt GitHub privé donnees-outils) ---------- */
   // Même clé que les autres outils de fatheyze.github.io (« Nuage ») : une seule saisie par navigateur.
