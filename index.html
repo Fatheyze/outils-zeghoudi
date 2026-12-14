@@ -188,6 +188,8 @@
   .folder { cursor: pointer; border: 2px solid #e6c65c; background: #fff8dc; }
   .folder .ficon { background: #fff8dc; font-size: 4rem; }
   .folder .meta strong { font-size: 1.15rem; color: var(--ink); }
+  #img-path button.over { background: #e7f3ee; outline: 2px dashed var(--accent); }
+  .img[draggable="true"] { cursor: grab; }
   .folder.over { border-color: var(--accent); background: #e7f3ee; outline: 3px dashed var(--accent); }
   #img-key details { margin-top: .6rem; }
   #img-key ol { line-height: 1.6; }
@@ -1169,8 +1171,8 @@
           <div class="ficon">📁</div>
           <div class="meta"><strong>${esc(n)}</strong><br>Dossier</div>
         </div>`).join("") + items.map((f) => `
-        <div class="img" data-sha="${esc(f.sha)}">
-          ${isImg(f.name) ? `<img alt="${esc(f.name)}" ${urls[f.sha] ? `src="${urls[f.sha]}"` : ""}>` : `<div class="ficon ${isPdf(f.name) ? "pdfthumb" : ""}" ${isPdf(f.name) ? `data-view="${esc(f.sha)}" title="Ouvrir"` : ""}>${thumbs[f.sha] ? "" : esc(ext(f.name))}</div>`}
+        <div class="img" data-sha="${esc(f.sha)}" draggable="true" title="Glisse-moi sur un dossier pour me ranger">
+          ${isImg(f.name) ? `<img draggable="false" alt="${esc(f.name)}" ${urls[f.sha] ? `src="${urls[f.sha]}"` : ""}>` : `<div class="ficon ${isPdf(f.name) ? "pdfthumb" : ""}" ${isPdf(f.name) ? `data-view="${esc(f.sha)}" title="Ouvrir"` : ""}>${thumbs[f.sha] ? "" : esc(ext(f.name))}</div>`}
           <div class="meta"><strong>${esc(label(f.name).split(" · ").pop())}</strong><br>${esc(label(f.name).split(" · ").length > 1 ? label(f.name).split(" · ")[0] : "")} ${esc(size(f.size))}</div>
           <div class="row">
             ${isPdf(f.name) || isImg(f.name) ? `<button class="btn small" data-view="${esc(f.sha)}">Ouvrir</button>` : ""}
@@ -1255,8 +1257,41 @@
     grid.addEventListener("drop", (e) => {
       const f = e.target.closest(".folder"); if (!f) return;
       e.preventDefault(); f.classList.remove("over");
+      if (dragged) return move(dragged, (cur ? cur + "/" : "") + f.dataset.folder);
       upload(e.dataTransfer.files, f.dataset.folder);
     });
+    // Déplacer un fichier déjà enregistré : on le glisse sur un dossier ou sur le chemin du haut
+    let dragged = null;
+    grid.addEventListener("dragstart", (e) => {
+      const c = e.target.closest(".img[data-sha]"); if (!c) return;
+      dragged = items.find((x) => x.sha === c.dataset.sha) || null;
+      e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.dataset.sha);
+    });
+    document.addEventListener("dragend", () => { dragged = null; $$(".over").forEach((x) => x.classList.remove("over")); });
+    const path = $("#img-path");
+    path.addEventListener("dragover", (e) => { const b = e.target.closest("[data-open]"); if (b && dragged && b.dataset.open !== cur) { e.preventDefault(); b.classList.add("over"); } });
+    path.addEventListener("dragleave", (e) => { const b = e.target.closest("[data-open]"); if (b) b.classList.remove("over"); });
+    path.addEventListener("drop", (e) => {
+      const b = e.target.closest("[data-open]"); if (!b || !dragged) return;
+      e.preventDefault(); b.classList.remove("over"); move(dragged, b.dataset.open);
+    });
+    async function move(f, dest) {
+      dragged = null;
+      const target = DIR + (dest ? "/" + dest : "");
+      if (target === base()) return;
+      status(`Déplacement de ${shown(f)}…`);
+      try {
+        const url = await ensure(f);
+        const content = await b64(await (await fetch(url)).blob());
+        const np = `${target}/${f.name}`;
+        const r1 = await gh(`/contents/${enc(np)}`, { method: "PUT", body: JSON.stringify({ message: "Fichier déplacé : " + shown(f), content, branch: "main" }) });
+        if (!r1.ok) throw r1;
+        const r2 = await gh(`/contents/${enc(f.path)}`, { method: "DELETE", body: JSON.stringify({ message: "Fichier déplacé : " + shown(f), sha: f.sha, branch: "main" }) });
+        if (!r2.ok) throw r2;
+        items = items.filter((x) => x.sha !== f.sha); render();
+        status(`${shown(f)} est maintenant dans « ${dest || "Mes fichiers"} ».`);
+      } catch (e) { status(e && e.status === 422 ? "Un fichier du même nom existe déjà dans ce dossier." : "Le déplacement a échoué.", true); }
+    }
     // évite que le navigateur ouvre un fichier lâché à côté d'une zone
     ["dragover", "drop"].forEach((t) => document.addEventListener(t, (e) => { if ($("#tool-images").classList.contains("active")) e.preventDefault(); }));
     $("#img-grid").addEventListener("click", (e) => {
