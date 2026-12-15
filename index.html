@@ -232,8 +232,10 @@
   #pv-thumbs button span { position: absolute; bottom: 2px; right: 4px; font-size: .75rem; font-weight: 700; color: #333; background: rgba(255,255,255,.85); padding: 0 .25rem; border-radius: 4px; }
   #pv-thumbs canvas, #pv-thumbs img { display: block; width: 100%; height: auto; border-radius: 3px; }
   #pv-main { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-  #pv-stage canvas, #pv-stage img { display: block; max-width: 100%; max-height: 100%; box-shadow: 0 6px 30px rgba(0,0,0,.5); background: #fff; }
-  #pv-stage { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: .8rem; }
+  #pv-stage canvas, #pv-stage img { display: block; margin: auto; flex: none; box-shadow: 0 6px 30px rgba(0,0,0,.5); background: #fff; }
+  #pv-stage { position: absolute; inset: 0; display: flex; padding: .8rem; overflow: auto; }
+  #pv.zoomed #pv-main { cursor: grab; }
+  #pv-zoom { font-weight: 700; min-width: 3.4rem; text-align: center; }
   #pv-wait { position: absolute; color: #fff; font-size: 1.3rem; font-weight: 700; pointer-events: none; }
   #pv:fullscreen .pv-bar { opacity: 0; transition: opacity .3s; position: absolute; left: 0; right: 0; top: 0; z-index: 2; }
   #pv:fullscreen .pv-bar:hover { opacity: 1; }
@@ -388,6 +390,11 @@
       <button class="btn small secondary" id="pv-next" aria-label="Page suivante">▶</button>
       <button class="btn small secondary" id="pv-docprev" aria-label="Document précédent">⏮ Doc.</button>
       <button class="btn small secondary" id="pv-docnext" aria-label="Document suivant">Doc. ⏭</button>
+      <button class="btn small secondary" id="pv-zout" aria-label="Dézoomer">−</button>
+      <span id="pv-zoom">100 %</span>
+      <button class="btn small secondary" id="pv-zin" aria-label="Zoomer">+</button>
+      <button class="btn small secondary" id="pv-fitw" title="Remplir la largeur de l'écran">Largeur</button>
+      <button class="btn small secondary" id="pv-fitp" title="Voir la page entière">Page</button>
       <button class="btn small secondary" id="pv-thumbs-toggle">Miniatures</button>
       <button class="btn small" id="pv-full">Plein écran</button>
       <button class="btn small secondary" id="pv-close">✕ Fermer</button>
@@ -862,6 +869,13 @@
   // Colonne de gauche : les pages du document ouvert.
   const PV = (() => {
     const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+    let zoom = 1, fitW = false, keepScroll = false;
+    try { const z = JSON.parse(localStorage.getItem("oz.pv-zoom") || "null"); if (z) { zoom = z.zoom; fitW = z.fitW; } } catch {}
+    const setZoom = (z, w = fitW) => {
+      zoom = Math.max(0.5, Math.min(4, Math.round(z * 100) / 100)); fitW = w; keepScroll = true;
+      try { localStorage.setItem("oz.pv-zoom", JSON.stringify({ zoom, fitW })); } catch {}
+      show(idx);
+    };
     let pdfLib = null, docs = [], di = 0, pdf = null, pages = [], idx = 0, token = 0, opts = {};
     const box = $("#pv"), stage = $("#pv-stage"), thumbs = $("#pv-thumbs"), wait = $("#pv-wait"), strip = $("#pv-docs");
     const dpr = () => window.devicePixelRatio || 1;
@@ -926,13 +940,24 @@
       const my = ++token, d = docs[di];
       $("#pv-count").textContent = pages.length > 1 ? `page ${idx + 1} / ${pages.length}` : "";
       $$("#pv-thumbs button").forEach((b, k) => { b.classList.toggle("on", k === idx); if (k === idx) b.scrollIntoView({ block: "nearest" }); });
-      const W = stage.clientWidth - 24, H = stage.clientHeight - 24;
+      const W = stage.clientWidth - 26, H = stage.clientHeight - 26;
+      // zoom : 1 = page entière (ou largeur si fitW) ; au-delà, on fait défiler la page
+      const w = W * zoom, h = fitW ? null : H * zoom;
       wait.textContent = "…";
       let el;
-      if (pdf) el = await render(pdf, pages[idx], W, H);
-      else { el = new Image(); el.src = await opts.ensure(d.file); el.alt = d.title; }
+      if (pdf) el = await render(pdf, pages[idx], w, h);
+      else {
+        el = new Image(); el.src = await opts.ensure(d.file); el.alt = d.title;
+        await el.decode().catch(() => {});
+        const k = Math.min(w / el.naturalWidth, h ? h / el.naturalHeight : Infinity);
+        el.style.width = Math.floor(el.naturalWidth * k) + "px";
+      }
       if (my !== token) return;
+      const keep = stage.scrollTop;
       stage.replaceChildren(el); wait.textContent = "";
+      stage.scrollTop = keepScroll ? keep : 0; keepScroll = false;
+      $("#pv-zoom").textContent = (fitW ? "Larg. " : "") + Math.round(zoom * 100) + " %";
+      box.classList.toggle("zoomed", stage.scrollHeight > stage.clientHeight + 2 || stage.scrollWidth > stage.clientWidth + 2);
       token = my; // garde la main pour les miniatures
     }
     async function pageThumbs(my) {
@@ -997,14 +1022,43 @@
     document.addEventListener("fullscreenchange", () => { if (!box.hidden) setTimeout(() => show(idx), 150); });
     thumbs.addEventListener("click", (e) => { const b = e.target.closest("[data-k]"); if (b) show(+b.dataset.k); });
     strip.addEventListener("click", (e) => { const b = e.target.closest("[data-d]"); if (b) loadDoc(+b.dataset.d); });
+    $("#pv-zin").addEventListener("click", () => setZoom(zoom * 1.25));
+    $("#pv-zout").addEventListener("click", () => setZoom(zoom / 1.25));
+    $("#pv-fitw").addEventListener("click", () => setZoom(1, true));
+    $("#pv-fitp").addEventListener("click", () => setZoom(1, false));
+    // Ctrl + molette (ou pincement sur pavé tactile) pour zoomer
+    $("#pv-main").addEventListener("wheel", (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault(); clearTimeout(wz);
+      pendingZ = (pendingZ || zoom) * (e.deltaY < 0 ? 1.1 : 1 / 1.1);
+      wz = setTimeout(() => { setZoom(pendingZ); pendingZ = null; }, 120);
+    }, { passive: false });
+    let wz, pendingZ = null;
+    // page agrandie : on la fait glisser à la souris
+    let pan = null, panned = false;
+    stage.addEventListener("pointerdown", (e) => { if (box.classList.contains("zoomed")) { pan = { x: e.clientX, y: e.clientY, l: stage.scrollLeft, t: stage.scrollTop }; panned = false; } });
+    document.addEventListener("pointermove", (e) => {
+      if (!pan) return;
+      const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+      if (Math.abs(dx) + Math.abs(dy) > 5) panned = true;
+      stage.scrollLeft = pan.l - dx; stage.scrollTop = pan.t - dy;
+    });
+    document.addEventListener("pointerup", () => { pan = null; });
     $("#pv-main").addEventListener("click", (e) => {
+      if (panned) { panned = false; return; }
       const r = e.currentTarget.getBoundingClientRect();
       show(e.clientX - r.left < r.width / 3 ? idx - 1 : idx + 1);
     });
     document.addEventListener("keydown", (e) => {
       if (box.hidden || e.target.matches("input, textarea")) return;
-      if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); show(idx + 1); }
+      const step = stage.clientHeight * 0.8;
+      if (["ArrowDown", "PageDown", " "].includes(e.key) && stage.scrollTop + stage.clientHeight < stage.scrollHeight - 2) { e.preventDefault(); stage.scrollBy({ top: step, behavior: "smooth" }); }
+      else if (["ArrowUp", "PageUp"].includes(e.key) && stage.scrollTop > 2) { e.preventDefault(); stage.scrollBy({ top: -step, behavior: "smooth" }); }
+      else if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); show(idx + 1); }
       else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) { e.preventDefault(); show(idx - 1); }
+      else if (e.key === "+" || e.key === "=") setZoom(zoom * 1.25);
+      else if (e.key === "-") setZoom(zoom / 1.25);
+      else if (e.key === "0") setZoom(1, false);
       else if (e.key === "Home") show(0);
       else if (e.key === "End") show(pages.length - 1);
       else if (/^[1-9]$/.test(e.key) && +e.key <= docs.length) loadDoc(+e.key - 1);
